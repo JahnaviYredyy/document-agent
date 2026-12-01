@@ -1,0 +1,4 @@
+Document Manager Test File
+This is a sample text document for testing the import and inspect commands.
+It contains multiple lines so you can verify text preview behaviour.
+The application should identify this as a TXT file.

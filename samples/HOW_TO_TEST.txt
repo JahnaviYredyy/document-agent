@@ -1,0 +1,23 @@
+DOCUMENT MANAGER TEST FILES
+
+1. Extract this ZIP archive.
+2. In PowerShell, go to your document-agent project folder.
+3. Import the main sample files:
+   uv run docagent import "FULL_PATH_TO_EXTRACTED_FOLDER"
+4. Run:
+   uv run docagent list
+5. Copy a document ID from the list and inspect it:
+   uv run docagent inspect DOCUMENT_ID
+
+Files included:
+- sample_notes.txt: plain text
+- sample_readme.md: Markdown
+- sample_employees.csv: CSV with 6 rows and 6 columns
+- sample_mixed_pages.pdf: text-only page, image-only page, and mixed page
+- same_name_test/: two different files with the same filename
+
+PDF expected behaviour with your current rule:
+- Page 1: display selectable text.
+- Page 2: image detected; do not display text.
+- Page 3: image detected; hide even selectable text.
+The text inside the image is not OCR-extracted.

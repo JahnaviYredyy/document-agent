@@ -1,178 +1,330 @@
-
+#This file handles terminal commands and displays output
 import argparse
 from pathlib import Path
+from typing import Any
 
-from document_agent.catalogue import load_catalogue
-from document_agent.importer import import_folder
-from document_agent.csv_reader import read_csv
-from document_agent.pdf_reader import read_pdf
+from document_agent.storage import DocumentStorage
+from document_agent.catalogue import DocumentCatalogue
+from document_agent.importer import DocumentImporter
+from document_agent.csv_reader import CSVReader
+from document_agent.pdf_reader import PDFReader
 
 
-def list_documents() -> None:
-    """Display all documents in the catalogue."""
+class DocumentCLI:
 
-    documents = load_catalogue()
+    MAX_PREVIEW_CHARS = 500
+    MAX_CSV_ROWS = 5
+    MAX_CSV_COLUMNS = 5
 
-    if not documents:
-        print("No documents found.")
-        return
+    def __init__(self) ->None:
+        self.storage = DocumentStorage(Path("data/storage"))
+        self.catalogue = DocumentCatalogue(Path("data/catalogue.json"))
+        self.csv_reader = CSVReader()
+        self.pdf_reader = PDFReader()
 
-    print(
-        f"{'ID':36} "
-        f"{'NAME':25} "
-        f"{'TYPE':10} "
-        f"{'SIZE(BYTES)':12} "
-        f"{'STATUS':10}"
-    )
-
-    print("-" * 100)
-
-    for document in documents:
-        print(
-            f"{document['id']:36} "
-            f"{document['original_name'][:25]:25} "
-            f"{document['file_type']:10} "
-            f"{document['size_bytes']:<12} "
-            f"{document['status']:10}"
+        self.importer = DocumentImporter(
+            storage=self.storage,
+            catalogue=self.catalogue,
+            csv_reader=self.csv_reader,
+            pdf_reader=self.pdf_reader
         )
 
+    def create_parser(self) ->argparse.ArgumentParser:  
+        """Creates the command line argument parser"""
+        parser = argparse.ArgumentParser(
+            description="Document Manager"
+        )
 
-def inspect_document(document_id: str) -> None:
-    """Display document metadata and a content preview."""
+        subparsers = parser.add_subparsers(      #Application supports multiple commands
+            dest="command"
+        )
 
-    documents = load_catalogue()
+        import_parser = subparsers.add_parser(    #defines the import command
+            "import",
+            help="Import documents from a folder"
+        )
+        import_parser.add_argument("folder")
 
-    document = next(
-        (
-            item for item in documents
-            if item["id"] == document_id
-        ),
-        None,
-    )
+        subparsers.add_parser(                    #Creates a command that displays all imported documents
+            "list",
+            help="List imported documents"
+        )
 
-    if document is None:
-        print("Document not found.")
-        return
+        inspect_parser = subparsers.add_parser(   #Creates a command inspect which requires doc id
+            "inspect",
+            help="Inspect a document"
+        )
+        inspect_parser.add_argument("document_id")
 
-    print("\nDocument Details")
-    print("-" * 40)
+        return parser
 
-    print("ID:", document["id"])
-    print("Name:", document["original_name"])
-    print("Type:", document["file_type"])
-    print("Size:", document["size_bytes"], "bytes")
-    print("SHA256:", document["sha256"])
-    print("Status:", document["status"])
-    print("Imported at:", document["imported_at"])
+    def list_documents(self) ->None:
+        documents = self.catalogue.load()
 
-    if document.get("page_count") is not None:
-        print("Page count:", document["page_count"])
-
-    file_path = Path(document["stored_path"])
-
-    if not file_path.exists():
-        print("\nStored document file not found.")
-        return
-
-    print("\nDocument Preview")
-    print("-" * 40)
-
-    file_type = document["file_type"]
-
-    if file_type == "csv":
-        rows = read_csv(file_path)
-
-        if not rows:
-            print("CSV file is empty.")
+        if not documents:
+            print("No documents found.")
             return
 
-        headers = list(rows[0].keys())
+        print("\nDOCUMENT CATALOGUE")
+        print("-" * 100)
 
-        print(" | ".join(headers))
-        print("-" * 60)
+        print(
+            f"{'ID':<38} "
+            f"{'NAME':<25} "
+            f"{'TYPE':<8} "
+            f"{'SIZE':<12} "
+            f"{'STATUS'}"
+        )
 
-        for row in rows[:5]:
+        print("-" * 100)
+
+        for document in documents:
+            print(
+                f"{document['id']:<38} "
+                f"{document['original_name']:<25} "
+                f"{document['file_type']:<8} "
+                f"{document['size_bytes']:<12} "
+                f"{document['status']}"
+            )
+
+    def display_csv_preview(self, file_path: Path) ->None:
+        """Displays a limited preview of CSV file"""
+        rows = self.csv_reader.read(file_path)
+
+        if not rows:
+            print("CSV contains headers but no data rows.")
+            return
+
+        columns = list(rows[0].keys())[
+            :self.MAX_CSV_COLUMNS
+        ]
+
+        preview_rows = rows[:self.MAX_CSV_ROWS]
+
+        print(
+            f"\nShowing up to {self.MAX_CSV_ROWS} rows "
+            f"and {self.MAX_CSV_COLUMNS} columns:"
+        )
+
+        widths = {}                                 #To display table in terminal
+
+        for column in columns:
+            values = [
+                str(row[column]) for row in preview_rows
+            ]
+
+            widths[column] = max(
+                len(column),
+                *(len(value) for value in values)
+            )
+
+        header = " | ".join(
+            column.ljust(widths[column])
+            for column in columns
+        )
+
+        print(header)
+        print("-" * len(header))
+
+        for row in preview_rows:
             print(
                 " | ".join(
-                    str(row.get(header, ""))
-                    for header in headers
+                    str(row[column]).ljust(widths[column])
+                    for column in columns
                 )
             )
 
-        if len(rows) > 5:
-            print("... Preview Limited.")
+        if len(rows) > self.MAX_CSV_ROWS:
+            print(
+                f"\nOnly the first {self.MAX_CSV_ROWS} "
+                "rows are displayed."
+            )
 
-    elif file_type == "pdf":
-        result = read_pdf(file_path)
+        if len(rows[0]) > self.MAX_CSV_COLUMNS:
+            print(
+                f"Only the first {self.MAX_CSV_COLUMNS} "
+                "columns are displayed."
+            )
 
-        if not result["text"].strip():
-            print("No extractable text; OCR may be needed.")
-            return
+    def display_pdf_preview(self, file_path: Path) ->None:
+        """Displays a limited, page-wise PDF Preview"""
 
-        for page in result["pages"]:
-            print(f"\n--- Page {page['page_number']} ---")
+        pdf_data = self.pdf_reader.read(file_path)
 
-            if page["text"].strip():
-                print(page["text"][:1000])
-            else:
-                print("No extractable text on this page.")
+        print(f"\nTotal PDF pages: {pdf_data['page_count']}")
+        print("\nPDF TEXT PREVIEW")
+        print("-" * 50)
 
-    else:
-        content = file_path.read_text(
-            encoding="utf-8",
-            errors="replace",
+        for page in pdf_data["pages"]:
+            page_number = page["page_number"]
+
+            print(f"\nPage {page_number}:")
+
+            # Do not display text from pages containing images.
+            if page["has_images"]:
+                print("No extractable text found.")
+                print(
+                    f"Image(s) detected: {page['image_count']}. "
+                    "Page text is not displayed."
+                )
+                continue
+
+            if not page["has_text"]:
+                print("No extractable text found.")
+                continue
+
+            page_text = page["text"]
+
+            # Limit is applied separately to each page.
+            preview_text = page_text[:self.MAX_PREVIEW_CHARS]
+            print(preview_text)
+
+            if len(page_text) > self.MAX_PREVIEW_CHARS:
+                print(
+                    f"\nPage {page_number} preview limited "
+                    f"to {self.MAX_PREVIEW_CHARS} characters."
+                )
+
+    def inspect_document(self, document_id: str) ->None:
+        """Displays document details and its content preview"""
+
+        documents = self.catalogue.load()
+
+        document = next(
+            (
+                item for item in documents
+                if item["id"] == document_id
+            ),
+            None
         )
 
-        print(content[:500])
+        if document is None:
+            print("Document not found.")
+            return
 
-        if len(content) > 500:
-            print("\n... Preview truncated.")
+        print("\nDOCUMENT DETAILS")
+        print("-" * 50)
+
+        for key, value in document.items():
+            print(f"{key}: {value}")
+
+        file_path = Path(document["stored_path"])
+
+        if not file_path.is_file():
+            print("\nStored file is missing or is not a valid file.")
+            return
+
+        file_type = str(document["file_type"]).lower()
+
+        if not file_type.startswith("."):
+            file_type = "." + file_type
+
+        print("\nDOCUMENT PREVIEW")
+        print("-" * 50)
+
+        if file_type == ".csv":
+            try:
+                self.display_csv_preview(file_path)
+            except (OSError, ValueError)as error:
+                print(f"Unable to read CSV:{error}")
+
+        elif file_type == ".pdf":
+            try:
+                self.display_pdf_preview(file_path)
+            except Exception as error:
+                print(f"unable to read PDF:{error}")
+
+        elif file_type in {".txt", ".md"}:
+            try:
+                text=file_path.read_text(
+                    encoding="utf-8",
+                    errors="replace"
+                )
+                print(text[:self.MAX_PREVIEW_CHARS])
+                
+                if len(text) > self.MAX_PREVIEW_CHARS:
+                    print(
+                    f"\nPreview limited to "
+                    f"{self.MAX_PREVIEW_CHARS} characters."
+                    )
+
+            except OSError as error:
+                print(f"unable to read document:{error}")
+        
+        else:
+            print("Preview is not supported for this file type")
+
+    def interactive_menu(self)->None:
+        """Displays the interactive Document Manager menu"""
+
+        while True:
+            print("\n" + "=" * 40)
+            print("        Document Manager")
+            print("=" * 40) 
+
+            print("\n1.Import Documents")  
+            print("2. List Documents")
+            print("3. Inspect Document")
+            print("4. Exit")
+
+            choice=input("\nEnter your choice (1-4): ").strip()
+
+            if choice == "1":
+                folder=input(
+                    "\nEnter folder path to import:"
+                ).strip()
+
+                if not folder:
+                    print("Folder path cannot be empty")
+                try:
+                    self.importer.import_folder(Path(folder))
+
+                except (OSError, valueError)as error:
+                    print(f"Import failed:{error}")
+
+            elif choice == "2":
+                try:
+                    self.list_documents()
+                except(OSError, ValueError)as error:
+                    print(f"unable to list documents:{error}")
+            
+            elif choice =="3":
+                document_id = input(
+                    "\nEnter document ID:"
+                ).strip()
+                if not document_id:
+                    print("Document ID Cannot be empty.")
+                    continue
+                try:
+                    self.inspect_document(document_id)
+                except(OSError, ValueError)as error:
+                    print(f"Unable to inspect document:{error}")
+            
+            elif choice == "4":
+                print("\nExiting Document Manager.GoodBye!")
+                break
+            else:
+                print("\nInvalid choice.Please Enter 1,2,3 or 4.")
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Document Manager CLI"
-    )
+    def run(self) ->None:
+        """Run either command line mode or interactive mode"""
 
-    subparsers = parser.add_subparsers(
-        dest="command",
-        required=True,
-    )
+        parser = self.create_parser()
+        args = parser.parse_args()
 
-    import_parser = subparsers.add_parser(
-        "import",
-        help="Import documents from a folder",
-    )
-    import_parser.add_argument(
-        "folder",
-        help="Folder containing documents",
-    )
+        if args.command == "import":
+            self.importer.import_folder(Path(args.folder))
 
-    subparsers.add_parser(
-        "list",
-        help="List imported documents",
-    )
+        elif args.command == "list":
+            self.list_documents()
 
-    inspect_parser = subparsers.add_parser(
-        "inspect",
-        help="Inspect a document",
-    )
-    inspect_parser.add_argument(
-        "document_id",
-        help="ID of the document",
-    )
-
-    args = parser.parse_args()
-
-    if args.command == "import":
-        import_folder(args.folder)
-
-    elif args.command == "list":
-        list_documents()
-
-    elif args.command == "inspect":
-        inspect_document(args.document_id)
+        elif args.command == "inspect":
+            self.inspect_document(args.document_id)
+        else:
+            self.interactive_menu()
 
 
-if __name__ == "__main__":
-    main()
+def main() ->None:
+    application = DocumentCLI()
+    application.run()

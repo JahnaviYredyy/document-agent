@@ -1,102 +1,139 @@
-import os
 
 from pathlib import Path
-from document_agent.catalogue import load_catalogue, save_document
-from document_agent.models import create_document
-from document_agent.storage import calculate_hash, copy_to_storage
-from document_agent.pdf_reader import read_pdf
-from document_agent.csv_reader import read_csv
 
-SUPPORTED_EXTENSIONS = {".txt", ".md", ".csv", ".pdf"}
+from document_agent.models import Document
+from document_agent.storage import DocumentStorage
+from document_agent.catalogue import DocumentCatalogue
+from document_agent.csv_reader import CSVReader
+from document_agent.pdf_reader import PDFReader
 
 
-def import_folder(folder: str) -> None:
-    """Import supported documents from a folder."""
+class DocumentImporter:
 
-    input_folder = Path(folder).resolve()
+    SUPPORTED_TYPES = {".txt", ".md", ".pdf", ".csv"}
 
-    if not input_folder.exists():
-        raise FileNotFoundError(f"Folder not found: {folder}")
+    def __init__(
+        self,
+        storage: DocumentStorage,             #Indicates that paramter should contain that object
+        catalogue: DocumentCatalogue,
+        csv_reader: CSVReader,
+        pdf_reader: PDFReader
+    ):
+        self.storage = storage
+        self.catalogue = catalogue
+        self.csv_reader = csv_reader
+        self.pdf_reader = pdf_reader
 
-    if not input_folder.is_dir():
-        raise NotADirectoryError(f"Not a folder: {folder}")
+    def import_folder(self, folder_path: Path) -> int:
+        folder_path = folder_path.resolve()
 
-    records = load_catalogue()
-    existing_hashes = {
-        record["sha256"] for record in records
-    }
-
-    imported_count = 0
-
-    for file_path in input_folder.rglob("*"):
-        try:
-            if not file_path.is_file():
-                continue
-
-            resolved_path = file_path.resolve()
-
-            # Prevent importing files outside the input folder.
-            if not resolved_path.is_relative_to(input_folder):
-                print(f"Skipped unsafe path: {file_path}")
-                continue
-
-            extension = resolved_path.suffix.lower()
-
-            if extension not in SUPPORTED_EXTENSIONS:
-                print(f"Unsupported file: {file_path.name}")
-                continue
-
-            file_hash = calculate_hash(resolved_path)
-
-            if file_path.suffix.lower() == ".csv":
-                read_csv(resolved_path)
-
-            if file_hash in existing_hashes:
-                print(f"Duplicate skipped: {file_path.name}")
-                continue
-        
-
-            page_count = None
-
-            # Extract PDF information before importing.
-            if extension == ".pdf":
-                pdf_result = read_pdf(resolved_path)
-                page_count = pdf_result["page_count"]
-
-                if not pdf_result["text"].strip():
-                    print(
-                        f"No extractable text; OCR may be needed: "
-                        f"{file_path.name}"
-                    )
-                elif pdf_result["empty_pages"]:
-                    print(
-                        f"Pages without extractable text "
-                        f"({pdf_result['empty_pages']}): "
-                        f"{file_path.name}"
-                    )
-
-            stored_path = copy_to_storage(
-                resolved_path,
-                file_hash
+        if not folder_path.exists():
+            raise FileNotFoundError(
+                f"Folder does not exist: {folder_path}"
             )
 
-            document = create_document(
-                name=file_path.name,
-                file_type=extension.lstrip("."),
-                file_hash=file_hash,
-                size=resolved_path.stat().st_size,
-                stored_path=str(stored_path),
-                page_count=page_count,
+        if not folder_path.is_dir():
+            raise NotADirectoryError(
+                f"Not a directory: {folder_path}"
             )
 
-            save_document(document)
+        documents = self.catalogue.load()
 
-            existing_hashes.add(file_hash)
-            imported_count += 1
+        existing_hashes = {
+            document["sha256"] for document in documents
+        }
 
-            print(f"Imported: {file_path.name}")
+        imported_count = 0
 
-        except Exception as error:
-            print(f"Failed to import {file_path.name}: {error}")
+        for file_path in folder_path.rglob("*"):
 
-    print(f"\nImport completed. Total imported: {imported_count}")
+            try:
+                if file_path.is_symlink():
+                    print(f"Skipped symbolic link: {file_path.name}")
+                    continue
+
+                if not file_path.is_file():
+                    continue
+
+                resolved_path = file_path.resolve()
+
+                try:
+                    resolved_path.relative_to(folder_path)
+                except ValueError:
+                    print(f"Skipped outside file: {file_path.name}")
+                    continue
+
+                file_type = resolved_path.suffix.lower()
+
+                if file_type not in self.SUPPORTED_TYPES:
+                    print(
+                        f"Unsupported file skipped: {file_path.name}"
+                    )
+                    continue
+
+                file_hash = self.storage.calculate_hash(resolved_path)
+
+                if file_hash in existing_hashes:
+                    print(f"Duplicate skipped: {file_path.name}")
+                    continue
+
+                page_count = None
+
+                if file_type in {".txt", ".md"}:
+                    resolved_path.read_text(encoding="utf-8")
+
+                elif file_type == ".csv":
+                    self.csv_reader.read(resolved_path)
+
+                elif file_type == ".pdf":
+                    pdf_data = self.pdf_reader.read(resolved_path)
+                    page_count = pdf_data["page_count"]
+
+                    for page in pdf_data["pages"]:
+                        if not page["has_text"]:
+                            print(
+                                f"Page {page['page_number']} of "
+                                f"{file_path.name}: "
+                                "No extractable text found."
+                            )
+
+                        if page["has_images"]:
+                            print(
+                                f"Page {page['page_number']} of "
+                                f"{file_path.name} contains "
+                                f"{page['image_count']} image(s). "
+                                "Text inside images may require OCR."
+                            )
+
+                stored_path = self.storage.copy_to_storage(
+                    resolved_path,
+                    file_hash
+                )
+
+                document = Document.create(
+                    original_name=resolved_path.name,
+                    file_type=file_type,
+                    sha256=file_hash,
+                    size_bytes=resolved_path.stat().st_size,
+                    stored_path=str(stored_path),
+                    status="success",
+                    page_count=page_count
+                )
+
+                saved = self.catalogue.save(document)
+
+                if saved:
+                    existing_hashes.add(file_hash)
+                    imported_count += 1
+                    print(f"Imported: {file_path.name}")
+
+            except Exception as error:
+                print(
+                    f"Failed to import {file_path.name}"
+                    f"[{type(error).__name__}]:{error}"
+                )
+                continue
+
+        print(f"\nTotal imported documents: {imported_count}")
+
+        return imported_count

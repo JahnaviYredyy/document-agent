@@ -1,30 +1,49 @@
+
 from pathlib import Path
+
 from pypdf import PdfReader
 
-def read_pdf(file_path:Path)->dict:
-    """Extract text from each page of a pdf"""
 
-    reader=PdfReader(file_path)  #Loads PDF
-    pages=[]
-    empty_pages=[]
+class PDFReader:
 
-    for page_number, page in enumerate(reader.pages,start=1):
-        text=page.extract_text() or ""
-        pages.append({
-            "page_number":page_number,
-            "text":text
-        })
+    def read(self, file_path: Path) -> dict:
+        """Extract text and image information from a PDF."""
 
-        if not text.strip():
-            empty_pages.append(page_number)
+        reader = PdfReader(file_path)
 
-    full_text="\n".join(
-        page["text"]for page in pages
-    )
+        # Check whether the PDF is encrypted.
+        if reader.is_encrypted:
+            raise ValueError(
+                f"PDF is encrypted and cannot be read: {file_path.name}"
+            )
 
-    return{
-        "page_count":len(reader.pages),
-        "pages":pages,
-        "text": full_text,
-        "empty_pages": empty_pages
-    }
+        pages = []
+        empty_pages = []
+
+        for page_number, page in enumerate(reader.pages, start=1):
+
+            # Extract text from the current page.
+            extracted_text = (page.extract_text() or "").strip()
+
+            # Detect images present on this page.
+            image_count = len(page.images)
+
+            has_text = bool(extracted_text)
+            has_images = image_count > 0
+
+            pages.append({
+                "page_number": page_number,
+                "text": extracted_text,
+                "has_text": has_text,
+                "has_images": has_images,
+                "image_count": image_count
+            })
+
+            if not has_text:
+                empty_pages.append(page_number)
+
+        return {
+            "page_count": len(reader.pages),
+            "pages": pages,
+            "empty_pages": empty_pages
+        }

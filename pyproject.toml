@@ -8,9 +8,13 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.20.1",
     "numpy>=2.5.4",
     "pandas>=3.1.1",
+    "psycopg[binary]>=3.3.9",
     "pypdf>=7.0.1",
+    "python-dotenv>=1.2.4",
+    "sqlalchemy>=2.1.9",
 ]
 
 [project.scripts]  #the command line entry point..Calls the main function which lives in __init.py__

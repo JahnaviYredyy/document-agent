@@ -1,26 +1,43 @@
+#This file handles hashing and copying documents
 import hashlib
 import shutil
 from pathlib import Path
 
-STORAGE_DIR=(Path(__file__).resolve().parents[2]/"data"/"storage")
-def calculate_hash(file_path:Path)->str:
-  """calculate the SHA-256 hash of a file"""
 
-  sha256=hashlib.sha256()
+class DocumentStorage:
 
-  with file_path.open("rb")as file:
-      for chunk in iter(lambda:file.read(4096),b""):
-          sha256.update(chunk)
+    def __init__(self, storage_dir: Path):
+        self.storage_dir = storage_dir
 
-  return sha256.hexdigest()
+    def calculate_hash(self, file_path: Path) -> str:
+        """Calculate SHA-256 hash of a file."""
 
-def copy_to_storage(file_path:Path,file_hash:str)->Path:
-    """copy a file into managed storage"""
+        sha256 = hashlib.sha256()
 
-    STORAGE_DIR.mkdir(parents=True,exist_ok=True)
+        with file_path.open("rb") as file:
+            while True:
+                chunk = file.read(4096)
 
-    destination=STORAGE_DIR / f"{file_hash}_{file_path.name}"
+                if chunk == b"":                             #b"" represents an empty byte sequence
+                    break
 
-    shutil.copy2(file_path, destination)  #Copies the original file into aplications storage
+                sha256.update(chunk)
 
-    return destination
+        return sha256.hexdigest()
+
+    def copy_to_storage(self,file_path: Path,file_hash: str) -> Path:
+        """Copy a file into managed storage."""
+
+        self.storage_dir.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        destination = (
+            self.storage_dir /
+            f"{file_hash}_{file_path.name}"
+        )
+
+        shutil.copy2(file_path, destination)
+
+        return destination

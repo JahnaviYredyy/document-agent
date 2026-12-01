@@ -130,5 +130,60 @@
         "status": "imported",
         "imported_at": "2026-11-17T08:09:18.826281+00:00",
         "page_count": null
+    },
+    {
+        "id": "a3e1ad45-3a02-4e25-aa39-11b0958216f1",
+        "original_name": "HOW_TO_TEST.txt",
+        "file_type": ".txt",
+        "sha256": "d0e4618021734d082e0edfbd4da3c3248e685e5ebcc0584d9eb5027f09daf1f2",
+        "size_bytes": 830,
+        "stored_path": "data\\storage\\d0e4618021734d082e0edfbd4da3c3248e685e5ebcc0584d9eb5027f09daf1f2_HOW_TO_TEST.txt",
+        "status": "success",
+        "imported_at": "2026-11-19T04:41:59.133706+00:00",
+        "page_count": null
+    },
+    {
+        "id": "b258be82-79b5-4fd0-9994-3420427f184d",
+        "original_name": "sample_employees.csv",
+        "file_type": ".csv",
+        "sha256": "b206d6c1061809f3895eb4be983c8e96ca4ef1c1983f1ee4af6ac5e190e52ff0",
+        "size_bytes": 347,
+        "stored_path": "data\\storage\\b206d6c1061809f3895eb4be983c8e96ca4ef1c1983f1ee4af6ac5e190e52ff0_sample_employees.csv",
+        "status": "success",
+        "imported_at": "2026-11-19T04:41:59.374947+00:00",
+        "page_count": null
+    },
+    {
+        "id": "4475bec7-878f-45ad-97aa-078e29ec0009",
+        "original_name": "sample_mixed_pages.pdf",
+        "file_type": ".pdf",
+        "sha256": "3a6e076f08ee35d47636f1863cef3303a1859244407eb3120dde5c7352414bf3",
+        "size_bytes": 14445,
+        "stored_path": "data\\storage\\3a6e076f08ee35d47636f1863cef3303a1859244407eb3120dde5c7352414bf3_sample_mixed_pages.pdf",
+        "status": "success",
+        "imported_at": "2026-11-19T04:41:59.449741+00:00",
+        "page_count": 3
+    },
+    {
+        "id": "8522a747-d78e-45d0-ab8f-2f28e08842b2",
+        "original_name": "sample_notes.txt",
+        "file_type": ".txt",
+        "sha256": "5da153a2997d7cee98403e9ea77fc833a0ba3d704bd90d061364b09b5f520343",
+        "size_bytes": 224,
+        "stored_path": "data\\storage\\5da153a2997d7cee98403e9ea77fc833a0ba3d704bd90d061364b09b5f520343_sample_notes.txt",
+        "status": "success",
+        "imported_at": "2026-11-19T04:41:59.483514+00:00",
+        "page_count": null
+    },
+    {
+        "id": "82791b18-a4bd-43a4-8cc1-7c1d35945cb4",
+        "original_name": "sample_readme.md",
+        "file_type": ".md",
+        "sha256": "d51dafb25cb02f2f50f15479b149fae6ba576f18737cd51bf874a7d6ad6954c4",
+        "size_bytes": 190,
+        "stored_path": "data\\storage\\d51dafb25cb02f2f50f15479b149fae6ba576f18737cd51bf874a7d6ad6954c4_sample_readme.md",
+        "status": "success",
+        "imported_at": "2026-11-19T04:41:59.517386+00:00",
+        "page_count": null
     }
 ]

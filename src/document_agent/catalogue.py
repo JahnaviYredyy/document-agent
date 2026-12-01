@@ -1,41 +1,74 @@
+# This file manages document information
+
 import json
 from dataclasses import asdict
 from pathlib import Path
 
 from document_agent.models import Document
 
-#To stay in the projects data folder even when we run pythons script from different directories
-CATALOGUE_PATH = (Path(__file__).resolve().parents[2]/"data"/"catalogue.json")
-#parents[2]-->navigates to the project root in src layout
+class DocumentCatalogue:
 
-def load_catalogue() -> list[dict]:
-    """Loads previously saved document records from the JSON catalogue."""
+    def __init__(self, catalogue_path: Path) -> None:
+        self.catalogue_path = catalogue_path
 
-    if not CATALOGUE_PATH.exists():
-        return []
+    def load(self) -> list[dict]:
+        """Load documents from the JSON catalogue."""
 
-    with CATALOGUE_PATH.open("r", encoding="utf-8") as file:
-        return json.load(file)  #reads previously saved document and convers to python data
+        if not self.catalogue_path.exists():
+            return []
 
+        try:
+            with self.catalogue_path.open(
+                "r",
+                encoding="utf-8"
+            ) as file:
+                documents = json.load(file)
 
-def save_document(document):
-    """Saves only if its Id and content hash are new"""
+        except json.JSONDecodeError as error:
+            raise ValueError(
+                f"Catalogue contains invalid JSON: {error}"
+            ) from error
 
-    documents = load_catalogue()  
+        if not isinstance(documents, list):
+            raise ValueError("Catalogue must contain a list.")
 
-    for existing in documents:
-        if existing["id"]==document.id:
-            print("Document ID already exists. Skipping save")
-            return
-        if existing["sha256"]==document.sha256:
-            print("Document content already exists.Skipping Save")
-            return
+        if not all(
+            isinstance(document, dict)
+            for document in documents
+        ):
+            raise ValueError(
+                "Every catalogue entry must be a dictionary."
+            )
 
-    documents.append(asdict(document))
+        return documents
 
-    CATALOGUE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    def save(self, document: Document) -> bool:
+        """Save a document if it is not already present."""
 
-    with CATALOGUE_PATH.open("w", encoding="utf-8") as file:
-        json.dump(documents, file, indent=4) 
-    
-    print("Document saved to catalogue")
+        documents = self.load()
+
+        for existing in documents:
+            if existing["id"] == document.id:
+                print("Duplicate document ID. Skipping save.")
+                return False
+
+        documents.append(asdict(document))
+
+        self.catalogue_path.parent.mkdir(
+            parents=True,
+            exist_ok=True
+        )
+
+        with self.catalogue_path.open(
+            "w",
+            encoding="utf-8"
+        ) as file:
+            json.dump(
+                documents,
+                file,
+                indent=4
+            )
+
+        print("Documents saved to catalogue.")
+
+        return True
