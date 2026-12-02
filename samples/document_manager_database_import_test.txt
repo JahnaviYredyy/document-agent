@@ -1,0 +1,14 @@
+Document Manager - Database Import Test
+
+This is a sample text file for testing the updated document import workflow.
+
+Purpose:
+Verify that the Document Manager can import a new TXT file and save its metadata in PostgreSQL.
+
+Test details:
+- File type: TXT
+- Expected status: Imported
+- Content: Unique sample text for SHA-256 duplicate detection
+
+You can import this file using the Import Documents option.
+After importing, use List Documents and Inspect Document to verify that the record is available.

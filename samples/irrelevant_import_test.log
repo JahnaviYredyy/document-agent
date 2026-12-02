@@ -1,0 +1,3 @@
+This is an irrelevant test file.
+It uses the .log extension, which is not supported by the Document Manager.
+Expected result: the importer should report it as unsupported and skip it.
