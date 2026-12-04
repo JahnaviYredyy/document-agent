@@ -1,121 +1,164 @@
 
+import hashlib
 import shutil
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-import document_agent.importer as importer
+from document_agent.csv_reader import CSVReader
+from document_agent.importer import DocumentImporter
+from document_agent.pdf_reader import PDFReader
+from document_agent.repository import DocumentRepository
+from document_agent.storage import DocumentStorage
 
 
-def setup_importer(tmp_path, monkeypatch):
-    # Create a temporary storage folder
+def setup_importer(tmp_path):
+    # Create a temporary folder for managed document storage.
     storage_dir = tmp_path / "storage"
 
-    # Store imported documents in this temporary folder
+    # Mock storage so tests don't depend on the real storage implementation.
+    storage = Mock(spec=DocumentStorage)
+
+    # Calculate the actual SHA-256 hash of each file.
+    storage.calculate_hash.side_effect = lambda file_path: (
+        hashlib.sha256(Path(file_path).read_bytes()).hexdigest()
+    )
+
+    # Copy files into the temporary storage folder.
     def copy_file(file_path, file_hash):
-        destination = storage_dir / f"{file_hash}_{file_path.name}"
         storage_dir.mkdir(parents=True, exist_ok=True)
+
+        destination = storage_dir / f"{file_hash}_{file_path.name}"
+
         shutil.copy2(file_path, destination)
+
         return destination
 
-    # Collect saved documents during testing
-    saved_documents = []
+    storage.copy_to_storage.side_effect = copy_file
 
-    monkeypatch.setattr(importer, "load_catalogue", lambda: [])
-    monkeypatch.setattr(importer, "copy_to_storage", copy_file)
-    monkeypatch.setattr(
-        importer,
-        "create_document",
-        lambda **kwargs: kwargs
+    # Mock the PostgreSQL repository.
+    repository = Mock(spec=DocumentRepository)
+    repository.list_all.return_value = []
+
+    # Use the actual CSV and PDF readers.
+    csv_reader = CSVReader()
+    pdf_reader = PDFReader()
+
+    importer = DocumentImporter(
+        storage=storage,
+        repository=repository,
+        csv_reader=csv_reader,
+        pdf_reader=pdf_reader,
     )
-    monkeypatch.setattr(
-        importer,
-        "save_document",
-        lambda document: saved_documents.append(document)
-    )
 
-    return saved_documents
+    return importer, repository, storage
 
 
-def test_import_supported_file(tmp_path, monkeypatch):
-    saved_documents = setup_importer(tmp_path, monkeypatch)
+def test_import_supported_file(tmp_path):
+    importer, repository, storage = setup_importer(tmp_path)
 
-    # Create an input folder and a text file
     input_folder = tmp_path / "input"
     input_folder.mkdir()
 
+    # Create a supported text file.
     file_path = input_folder / "notes.txt"
-    file_path.write_text("Hello Document Manager", encoding="utf-8")
+    file_path.write_text("This is a test document.", encoding="utf-8")
 
-    # Import the folder
-    importer.import_folder(str(input_folder))
+    imported_count = importer.import_folder(input_folder)
 
-    # Check whether one document was imported
-    assert len(saved_documents) == 1
-    assert saved_documents[0]["name"] == "notes.txt"
+    assert imported_count == 1
+    repository.add.assert_called_once()
 
+    # Check the document metadata passed to the repository.
+    document = repository.add.call_args.args[0]
 
-def test_skip_duplicate_file(tmp_path, monkeypatch):
-    saved_documents = setup_importer(tmp_path, monkeypatch)
+    assert document.original_name == "notes.txt"
+    assert document.file_type == ".txt"
+    assert document.status == "success"
 
-    input_folder = tmp_path / "input"
-    input_folder.mkdir()
-
-    file1 = input_folder / "first.txt"
-    file2 = input_folder / "second.txt"
-
-    # Both files have identical content
-    file1.write_text("Same content", encoding="utf-8")
-    file2.write_text("Same content", encoding="utf-8")
-
-    importer.import_folder(str(input_folder))
-
-    # Only one document should be imported
-    assert len(saved_documents) == 1
+    storage.calculate_hash.assert_called_once_with(file_path.resolve())
+    storage.copy_to_storage.assert_called_once()
 
 
-def test_skip_unsupported_file(tmp_path, monkeypatch):
-    saved_documents = setup_importer(tmp_path, monkeypatch)
+def test_skip_duplicate_file(tmp_path):
+    importer, repository, storage = setup_importer(tmp_path)
 
     input_folder = tmp_path / "input"
     input_folder.mkdir()
 
-    # Create an unsupported image file
-    file_path = input_folder / "photo.png"
-    file_path.write_text("Not a real image", encoding="utf-8")
+    # Both files contain exactly the same content.
+    (input_folder / "first.txt").write_text(
+        "Same content",
+        encoding="utf-8",
+    )
 
-    importer.import_folder(str(input_folder))
+    (input_folder / "second.txt").write_text(
+        "Same content",
+        encoding="utf-8",
+    )
 
-    # Unsupported files should not be imported
-    assert len(saved_documents) == 0
+    imported_count = importer.import_folder(input_folder)
+
+    # Only the first file should be imported.
+    assert imported_count == 1
+    assert repository.add.call_count == 1
+    assert storage.copy_to_storage.call_count == 1
 
 
-def test_continue_after_invalid_csv(tmp_path, monkeypatch):
-    saved_documents = setup_importer(tmp_path, monkeypatch)
+def test_skip_unsupported_file(tmp_path):
+    importer, repository, storage = setup_importer(tmp_path)
 
     input_folder = tmp_path / "input"
     input_folder.mkdir()
 
-    # Create an invalid CSV file
+    # PNG is not in the supported file types.
+    (input_folder / "photo.png").write_bytes(b"fake image content")
+
+    imported_count = importer.import_folder(input_folder)
+
+    assert imported_count == 0
+    repository.add.assert_not_called()
+    storage.copy_to_storage.assert_not_called()
+
+
+def test_continue_after_invalid_csv(tmp_path):
+    importer, repository, storage = setup_importer(tmp_path)
+
+    input_folder = tmp_path / "input"
+    input_folder.mkdir()
+
+    # This CSV has two headers but three values in its data row.
     invalid_csv = input_folder / "invalid.csv"
     invalid_csv.write_text(
         "id,name\n001,Asha,Extra",
-        encoding="utf-8"
+        encoding="utf-8",
     )
 
-    # Create a valid text file
+    # This valid text file should still be imported.
     valid_file = input_folder / "valid.txt"
-    valid_file.write_text("Valid document", encoding="utf-8")
+    valid_file.write_text(
+        "This file is valid.",
+        encoding="utf-8",
+    )
 
-    # Import both files
-    importer.import_folder(str(input_folder))
+    imported_count = importer.import_folder(input_folder)
 
-    # The valid file should still be imported
-    assert len(saved_documents) == 1
-    assert saved_documents[0]["name"] == "valid.txt"
+    # The invalid CSV should not stop the batch import.
+    assert imported_count == 1
+    assert repository.add.call_count == 1
+
+    document = repository.add.call_args.args[0]
+
+    assert document.original_name == "valid.txt"
 
 
 def test_missing_folder_raises_error(tmp_path):
+    importer, repository, storage = setup_importer(tmp_path)
+
     missing_folder = tmp_path / "missing"
 
     with pytest.raises(FileNotFoundError):
-        importer.import_folder(str(missing_folder))
+        importer.import_folder(missing_folder)
+
+    repository.add.assert_not_called()

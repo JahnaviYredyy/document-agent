@@ -1,0 +1,140 @@
+API ->defined way for one piece of software to ask another piece of software to do something
+
+calling an API -> sending a request to it
+
+How an API is called?
+Mostly web API's use HTTP and follows a style called REST.
+Every call is a request followed by a response.
+
+Request has 4 parts:
+1)URL: where to send it
+    https: protocol
+    api.___.com : server
+   /users/octocat : endpoint
+2)Method(Action):
+   GET : read data
+   POST : create something
+   PUT/CATCH: update something
+   DELETE: remove something
+3)Headers(extra info about the request):
+4)Body(data you send):used with POST/PUT. Usually JSON
+
+API Key : Is a unique secret string of characters that identifies who is making request.
+
+Temperature: Controls how random the model's word choices are . Low Temperature makes it pick the most likely net token almost every time.
+
+
+Context in LLM:
+context means information the model can see and use when generating its response. Its the models entire working view of the situation.(question, earlier conversation, instructions, any doc attached)
+
+Context window: An LLM has a limit on how much information it can process at once.
+
+read line library : is used for reading what the user types in the terminal
+
+Its used when the chat limit is done and we have to use the new chat-->
+Analogy: a meeting note taker . they don't remember every sentence , but they notes the main decisions.
+
+Api calling : sends a prompt and gets text back once.
+Agent (LLM in loop) : Uses tools in a loop, deciding the next step itself until the goal is  done.
+
+Function Calling / Tool Calling : Allowing an LLM to request your program to execute a specific function when it needs information or an action.
+
+Embedding: List of numbers that represents the meaning of a piece of text. Texts with similar meaning gets similar numbers, and texts with diff meanings gets diff numbers.
+    It also needs a model that turns text into vector.
+    These are  mainly used for searching
+vector db. : stores the numbers and helps in finding similar  information.
+
+
+MCP Protocol: Universal Plug which lets AI apps connect to tools and data like Gdrive, Github, db's, our files in one standard way.
+
+MCP architecture: 
+host-->client-->server [host can manage multiple mcp clients,with each client connecting to a particular mcp server]
+
+Host: AI application that user interacts with
+         Manage the AI model and mcp connections
+Client: Component inside the host that communicates with MCP Server.
+             Handles MCP Communication
+Server: Exposes capabilities to an AI application using the MCP standard
+             Acts as bridge between AI application and actual external system
+             Three major server side primitives:
+                     -Tools, Resources, Prompts
+
+MCP Tools: Are executable functions. AI can use the tools to perform actions or retrieve information.
+MCP Resources: Data/context that the AI application can access.(Like the docs or files we upload)
+MCP Prompt: Reusable prompt templates expose by mcp server.
+
+RAG : Retrieval technique
+MCP : Integration protocol
+
+MCP's data layer uses JSON RP C 2.0 for client server communication.
+
+stdio : common for local mcp servers
+streamable http: useful for remote mcp servers.
+
+MCP is mainly useful in connecting agents to services that require authorization.
+API is designed for software to software communication
+Agent decision: which tool should i call
+MCP Operator : How do i Communicate with server to call that tool
+
+ReAct loop: Reason+Act
+It is a process where an AI agent reasons about a task , chooses an action or tool , observes the result and repeats until it can answer the user. 
+  
+
+MCP Communication types :
+STDIO [direct communication]: client launches the server as a subprocess and communicates through standard input/ouput.
+
+Streamable HTTP[network communication] : Client communications with a server over HTTP requests,with support for streaming responses.
+
+HTTP+SSE : older mcp approach using HTTP and server-sent events for communication. 
+
+When a tool gets an error,  MCP doesn't automatically fix the error . The agent can detect the error ,understand what went wrong.
+  1.mcp:transport the request and result between client and server.
+  2.python code: detect error and implements recovery actions.
+  3.groq llm: interprets the error and decides what to do next if your agent is designed to support that.
+
+AI Planner and executor
+Agent often needs to do more than one task and break the task into steps, use tools, examine their results and decide what to do next. 
+
+Planner: Decides what steps are needed to achieve the users goal.
+Executor: Carries out those steps, calls the necessary tools and collects their results.
+
+Agent Skills : These are reusable instructions that teach an AI agent how to perform a particular task correctly
+  Agent: the AI that decides what to do
+  Tool: Something the agent can execute
+  Skill: Instructions for how to do a task
+  MCP: A standard for connecting the agent to tools.
+
+Skill.md : File which contains the instructions for performing a particular task . It teaches an AI Agent how to handle a task, rather than giving it a new tool to execute.
+  Tool : what an agent can do
+  Skill : How the agent should perform a type of task
+  Agent : Decides which skill and tools to use to answer you
+
+Agent skills format uses two main parts: metadata at top and instructions below it
+
+Agent Memory : It is the mechanism that allows an AI agent to retain and reuse the information from earlier interactions or tasks.
+Types: 1)Short term memory : Remembers information  within the current conversation or task.
+            2)Long term memory : Stores information that can be reused across separate sessions.
+            3)Semantic memory: Stores facts or knowledge that the agent can retrieve when relevant.
+            4)Episodic Memory: Store records of previous experiences or tasks.
+
+
+Context management:
+Context is the information that is available to the model when it generates its current response.
+LLM have a context window which limits how much input and output they can process in a request. This is where context management becomes important.
+
+Common techniques: 
+Truncation: Removes older or excess information
+Summarization: Compress older conversation history.
+Selective retrieval: Loads only relevant information
+Structured Memory: Stores facts in defined fields
+Token Budgeting: Limits the amount of context sent
+
+
+
+
+
+
+
+
+
+

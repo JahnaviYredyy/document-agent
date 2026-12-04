@@ -1,51 +1,67 @@
 
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import document_agent.cli as cli
 
+from document_agent.importer import DocumentImporter
+from document_agent.repository import DocumentRepository
 
-def test_list_empty_documents(monkeypatch, capsys):
-    # Pretend the catalogue is empty
-    monkeypatch.setattr(cli, "load_catalogue", lambda: [])
 
-    # Run the list command
-    cli.list_documents()
+def setup_cli():
+    # Create DocumentCLI without running __init__.
+    # This prevents a real PostgreSQL connection.
+    application = cli.DocumentCLI.__new__(cli.DocumentCLI)
 
-    # Capture printed output
+    # Inject mocked dependencies.
+    application.repository = Mock(spec=DocumentRepository)
+    application.importer = Mock(spec=DocumentImporter)
+
+    return application
+
+
+def test_list_empty_documents(capsys):
+    application = setup_cli()
+    application.repository.list_all.return_value = []
+
+    application.list_documents()
+
     output = capsys.readouterr().out
 
     assert "No documents found." in output
 
 
-def test_list_documents(monkeypatch, capsys):
-    # Create a sample catalogue record
-    documents = [
-        {
-            "id": "doc-001",
-            "original_name": "notes.txt",
-            "file_type": "txt",
-            "size_bytes": 100,
-            "status": "success"
-        }
-    ]
+def test_list_documents(capsys):
+    application = setup_cli()
 
-    monkeypatch.setattr(
-        cli,
-        "load_catalogue",
-        lambda: documents
+    # Create a sample document object.
+    document = SimpleNamespace(
+        id="doc-001",
+        original_name="notes.txt",
+        file_type=".txt",
+        size_bytes=100,
+        status="success",
     )
 
-    cli.list_documents()
+    application.repository.list_all.return_value = [document]
+
+    application.list_documents()
 
     output = capsys.readouterr().out
 
-    # Check whether the document name appears
     assert "notes.txt" in output
     assert "doc-001" in output
+    assert ".txt" in output
+    assert "100" in output
+    assert "success" in output
 
 
-def test_inspect_missing_document(monkeypatch, capsys):
-    monkeypatch.setattr(cli, "load_catalogue", lambda: [])
+def test_inspect_missing_document(capsys):
+    application = setup_cli()
+    application.repository.get_by_id.return_value = None
 
-    cli.inspect_document("wrong-id")
+    application.inspect_document("wrong-id")
 
     output = capsys.readouterr().out
 
@@ -53,26 +69,28 @@ def test_inspect_missing_document(monkeypatch, capsys):
 
 
 def test_import_command(monkeypatch):
-    # Track whether import_folder was called
-    called = []
+    application = setup_cli()
 
-    def fake_import_folder(folder):
-        called.append(folder)
-
+    # Replace DocumentCLI construction with our prepared instance.
     monkeypatch.setattr(
         cli,
-        "import_folder",
-        fake_import_folder
+        "DocumentCLI",
+        lambda: application,
     )
 
-    # Provide command-line arguments
+    # Provide command-line arguments.
     monkeypatch.setattr(
         "sys.argv",
-        ["docagent", "import", "samples"]
+        ["docagent", "import", "samples"],
     )
 
-    # Run the CLI
+    # Run the actual CLI entry point and argument parser.
     cli.main()
 
-    # Check whether the correct folder was passed
-    assert called == ["samples"]
+    # Check that the correct folder was passed to the importer.
+    application.importer.import_folder.assert_called_once_with(
+        Path("samples")
+    )
+
+    # The database repository should be closed after execution.
+    application.repository.close.assert_called_once()

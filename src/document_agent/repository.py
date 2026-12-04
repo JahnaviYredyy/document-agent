@@ -11,8 +11,8 @@ class DocumentRepository:
     """Handles database operations for document"""
 
     def __init__(self):
-        self.engine=create_database_engine()
-        self.SessionLocal=sessionmaker(
+        self.engine = create_database_engine()
+        self.SessionLocal = sessionmaker(
             bind=self.engine,
             expire_on_commit=False,
         )
@@ -41,7 +41,7 @@ class DocumentRepository:
     def get_by_sha256(self,file_hash:str):
         """find a document using its sha 256 hash"""
         with self.SessionLocal()as session:
-            statement=self(DocumentModel).where(
+            statement=select(DocumentModel).where(
                 DocumentModel.sha256 == file_hash
             )
             return session.scalar(statement)
