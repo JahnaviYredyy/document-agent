@@ -1,12 +1,22 @@
-from sqlalchemy import(BigInteger,DateTime,Integer,String,Text)
+from sqlalchemy import BigInteger,DateTime,Integer,String,Text,ForeignKey,func
 from sqlalchemy.orm import DeclarativeBase,Mapped,mapped_column
 
 class Base(DeclarativeBase):
     """Base class for all declarative models"""
     pass
  
+class UserModel(Base):
+    """Represents a registered application user"""
+
+    __tablename__= "users"
+
+    id:Mapped[str]=mapped_column(String(40),primary_key=True,)
+    email:Mapped[str]=mapped_column(String(255),unique=True,nullable=False,)
+    hashed_password:Mapped[str]=mapped_column(Text,nullable=False,)
+    created_at:Mapped[object]=mapped_column(DateTime(timezone=True),nullable=False,server_default=func.now(),)
+    
 class DocumentModel(Base):
-    """Represents a document in the postgres sql database"""
+    """Represents a document in the postgre SQL database"""
 
     __tablename__="documents"
 
@@ -19,3 +29,4 @@ class DocumentModel(Base):
     status:Mapped[str]=mapped_column(String(50),nullable=False,)
     imported_at:Mapped[object]=mapped_column(DateTime(timezone=True),nullable=False,)
     page_count:Mapped[int | None]=mapped_column(Integer,nullable=True,)
+    owner_id:Mapped[str|None]=mapped_column(String(36),ForeignKey("users.id"),nullable=True,)

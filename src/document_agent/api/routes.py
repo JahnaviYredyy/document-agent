@@ -1,4 +1,4 @@
-#this file defines api endpoints and their logic
+# This file defines API endpoints and their logic
 import logging
 import shutil
 import tempfile
@@ -26,9 +26,10 @@ from document_agent.pdf_reader import PDFReader
 
 router = APIRouter(
     prefix="/documents",
-    tags=["Documents"],      #groups the endpoints under documents section
+    tags=["Documents"],
 )
-logger=logging.getLogger(__name__)
+
+logger = logging.getLogger(__name__)
 
 MAX_PREVIEW_CHARS = 500
 MAX_CSV_ROWS = 5
@@ -37,8 +38,8 @@ MAX_CSV_COLUMNS = 5
 
 @router.get("/", response_model=list[DocumentResponse])
 def list_documents(
-    file_type: str | None = Query(default=None),     #default= None means filtering is optional
-    limit: int = Query(default=100, ge=1, le=500),         #This controls how many docs api returns
+    file_type: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
 ):
     """Retrieve documents with optional filtering."""
@@ -59,7 +60,7 @@ def list_documents(
     return documents[:limit]
 
 
-@router.get("/{document_id}",response_model=DocumentResponse,)
+@router.get("/{document_id}", response_model=DocumentResponse)
 def get_document(
     document_id: str,
     db: Session = Depends(get_db),
@@ -115,9 +116,7 @@ def get_document(
                     }
 
                 else:
-                    columns = list(rows[0].keys())[
-                        :MAX_CSV_COLUMNS
-                    ]
+                    columns = list(rows[0].keys())[:MAX_CSV_COLUMNS]
 
                     preview_rows = [
                         {
@@ -145,7 +144,26 @@ def get_document(
 
                 for page in pdf_data["pages"]:
 
-                    if page["has_images"]:
+                    # First check whether the page contains extractable text.
+                    if page["has_text"]:
+                        page_text = page["text"]
+
+                        page_preview = {
+                            "page_number": page["page_number"],
+                            "text": page_text[:MAX_PREVIEW_CHARS],
+                            "text_source":page["text_source"],
+                            "truncated": (
+                                len(page_text) > MAX_PREVIEW_CHARS
+                            ),
+                        }
+
+                        # Preserve image information if the page
+                        # contains both text and images.
+                        if page["has_images"]:
+                            page_preview["image_count"] = page["image_count"]
+
+                    # If no text exists, report the image information.
+                    elif page["has_images"]:
                         page_preview = {
                             "page_number": page["page_number"],
                             "text": None,
@@ -153,22 +171,12 @@ def get_document(
                             "image_count": page["image_count"],
                         }
 
-                    elif not page["has_text"]:
+                    # If neither text nor images exist.
+                    else:
                         page_preview = {
                             "page_number": page["page_number"],
                             "text": None,
                             "message": "No extractable text found.",
-                        }
-
-                    else:
-                        page_text = page["text"]
-
-                        page_preview = {
-                            "page_number": page["page_number"],
-                            "text": page_text[:MAX_PREVIEW_CHARS],
-                            "truncated": (
-                                len(page_text) > MAX_PREVIEW_CHARS
-                            ),
                         }
 
                     preview_pages.append(page_preview)
@@ -189,6 +197,8 @@ def get_document(
             }
 
         except Exception as error:
+            logger.exception("Unexpected error while generating preview")
+
             preview = {
                 "error": f"Unable to generate preview: {error}"
             }
@@ -202,7 +212,11 @@ def get_document(
     return response_data
 
 
-@router.post("/",response_model=DocumentResponse,status_code=status.HTTP_201_CREATED,)
+@router.post(
+    "/",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 def upload_document(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
@@ -264,6 +278,7 @@ def upload_document(
 
     except Exception as error:
         logger.exception("Unexpected error while uploading")
+
         raise HTTPException(
             status_code=500,
             detail="Unable to import document.",
@@ -272,51 +287,62 @@ def upload_document(
     finally:
         file.file.close()
 
+
 @router.delete("/{document_id}")
 def delete_document(
-    document_id:str,
-    db:Session = Depends(get_db),
+    document_id: str,
+    db: Session = Depends(get_db),
 ):
+    """Delete a document from the database and storage."""
+
     repository = DocumentRepository(session=db)
-    document=repository.get_by_id(document_id)
+    document = repository.get_by_id(document_id)
 
     if document is None:
         raise HTTPException(
             status_code=404,
-            detail=f"Document with ID '{document_id}'not found",
+            detail=f"Document with ID '{document_id}' not found",
         )
-    file_path=Path(document.stored_path)
-    filename=document.original_name
-    
+
+    file_path = Path(document.stored_path)
+    filename = document.original_name
+
     try:
-        deleted=repository.delete_by_id(document_id)
+        deleted = repository.delete_by_id(document_id)
 
         if not deleted:
             raise HTTPException(
                 status_code=404,
                 detail=f"Document with ID '{document_id}' not found",
             )
+
         if file_path.is_file():
             file_path.unlink()
-        
-        return{
-            "message":"Document deleted succesfully",
-            "document_id":document_id,
-            "filename":filename,
+
+        return {
+            "message": "Document deleted successfully",
+            "document_id": document_id,
+            "filename": filename,
         }
+
     except HTTPException:
         raise
+
     except OSError as error:
         logger.exception("Unable to delete stored document")
 
         raise HTTPException(
             status_code=500,
-            detail="Document record was deleted, but the stored file could not be deleted.",
-        )from error
+            detail=(
+                "Document record was deleted, but the stored file "
+                "could not be deleted."
+            ),
+        ) from error
+
     except Exception as error:
         logger.exception("Unexpected error while deleting document")
 
         raise HTTPException(
-            status_code = 500,
+            status_code=500,
             detail="Unable to delete document",
-        )from error
+        ) from error
