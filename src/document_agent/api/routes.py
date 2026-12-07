@@ -26,7 +26,7 @@ from document_agent.pdf_reader import PDFReader
 
 router = APIRouter(
     prefix="/documents",
-    tags=["Documents"],
+    tags=["Documents"],      #groups the endpoints under documents section
 )
 logger=logging.getLogger(__name__)
 
@@ -37,7 +37,7 @@ MAX_CSV_COLUMNS = 5
 
 @router.get("/", response_model=list[DocumentResponse])
 def list_documents(
-    file_type: str | None = Query(default=None),
+    file_type: str | None = Query(default=None),     #default= None means filtering is optional
     limit: int = Query(default=100, ge=1, le=500),         #This controls how many docs api returns
     db: Session = Depends(get_db),
 ):
@@ -271,3 +271,52 @@ def upload_document(
 
     finally:
         file.file.close()
+
+@router.delete("/{document_id}")
+def delete_document(
+    document_id:str,
+    db:Session = Depends(get_db),
+):
+    repository = DocumentRepository(session=db)
+    document=repository.get_by_id(document_id)
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Document with ID '{document_id}'not found",
+        )
+    file_path=Path(document.stored_path)
+    filename=document.original_name
+    
+    try:
+        deleted=repository.delete_by_id(document_id)
+
+        if not deleted:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Document with ID '{document_id}' not found",
+            )
+        if file_path.is_file():
+            file_path.unlink()
+        
+        return{
+            "message":"Document deleted succesfully",
+            "document_id":document_id,
+            "filename":filename,
+        }
+    except HTTPException:
+        raise
+    except OSError as error:
+        logger.exception("Unable to delete stored document")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Document record was deleted, but the stored file could not be deleted.",
+        )from error
+    except Exception as error:
+        logger.exception("Unexpected error while deleting document")
+
+        raise HTTPException(
+            status_code = 500,
+            detail="Unable to delete document",
+        )from error

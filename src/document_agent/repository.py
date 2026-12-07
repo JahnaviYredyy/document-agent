@@ -72,6 +72,34 @@ class DocumentRepository:
                 DocumentModel,
                 document_id,
             )
+    
+    def delete_by_id(self,document_id:str)->bool:
+        """Delete a document record using its id"""
+        if self.session is not None:
+            try:
+                document=self.session.get(
+                    DocumentModel,
+                    document_id,
+                )
+                if document is None:
+                    return False
+                self.session.delete(document)
+                self.session.commit()
+                return True
+
+            except Exception:
+                self.session,rollback()
+                raise
+        
+        with self.sessionLocal.begin() as session:
+            document=session.get(
+                DocumentModel,
+                document_id,
+            )
+            if document is None:
+                return False
+            session.delete(document)
+        return True
 
     def get_by_sha256(self, file_hash: str):
         """Find a document using its SHA-256 hash."""
