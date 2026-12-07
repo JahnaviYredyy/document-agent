@@ -23,6 +23,55 @@ class DocumentImporter:
         self.repository = repository
         self.csv_reader = csv_reader
         self.pdf_reader = pdf_reader
+    
+    def import_file(self,file_path:Path)->Document:
+        """Import one document and retunr its document record"""
+        file_path = file_path.resolve()
+        if not file_path.exists() or not file_path.is_file():
+            raise FileNotFoundError(
+                f"File does not exist:{file_path}"
+            )
+        file_type=file_path.suffix.lower()
+        if file_type not in self.SUPPORTED_TYPES:
+            raise ValueError(
+                f"Unsupported file tye:{file_type}"
+            )
+        file_hash = self.storage.calculate_hash(file_path)
+        existing_document = self.repository.get_by_sha256(
+            file_hash
+        )
+        if existing_document is not None:
+            raise FileExistsError(
+                f"Duplicate Document:{file_path.name}"
+            )
+        page_count=None
+
+        if file_type in {".txt",".md"}:
+            file_path.read_text(encoding="utf-8")
+        elif file_type == ".csv":
+            self.csv_reader.read(file_path)
+        elif file_type ==".pdf":
+            pdf_data = self.pdf_reader(file_path)
+            page_count=pdf_data["page_count"]
+        stored_path = self.storage.copy_to_storage(
+            file_path,
+            file_hash,
+        )
+        try:
+            document=Document.create(
+                original_name=file_path.name,
+                file_type=file_type,
+                sha256=file_hash,
+                size_bytes=file_path.stat().st_size,
+                stored_path=str(stored_path),
+                status="Success",
+                page_count=page_count,
+            )
+            self.repository.add(document)
+        except Exception:
+            Path(stored_path).unlink(missing_ok=True)
+            raise
+        return document
 
     def import_folder(self, folder_path: Path) -> int:
 
