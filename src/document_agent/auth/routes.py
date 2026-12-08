@@ -16,12 +16,12 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from document_agent.api.dependencies import get_db
-from document_agent.api.schemas import DocumentResponse
-from document_agent.repository import DocumentRepository
-from document_agent.importer import DocumentImporter
-from document_agent.storage import DocumentStorage
-from document_agent.csv_reader import CSVReader
-from document_agent.pdf_reader import PDFReader
+from document_agent.api.document_schemas import DocumentResponse
+from document_agent.documents.repository import DocumentRepository
+from document_agent.documents.importer import DocumentImporter
+from document_agent.documents.storage import DocumentStorage
+from document_agent.documents.csv_reader import CSVReader
+from document_agent.documents.pdf_reader import PDFReader
 
 
 router = APIRouter(

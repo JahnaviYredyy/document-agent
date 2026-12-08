@@ -2,10 +2,10 @@
 from pathlib import Path
 
 from document_agent.models import Document
-from document_agent.storage import DocumentStorage
-from document_agent.repository import DocumentRepository
-from document_agent.csv_reader import CSVReader
-from document_agent.pdf_reader import PDFReader
+from document_agent.documents.storage import DocumentStorage
+from document_agent.documents.repository import DocumentRepository
+from document_agent.documents.csv_reader import CSVReader
+from document_agent.documents.pdf_reader import PDFReader
 
 
 class DocumentImporter:

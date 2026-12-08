@@ -1,4 +1,4 @@
-#this file defines api request/response data structures
+#This file defines api request/response data structures
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict
 from typing import Any

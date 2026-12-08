@@ -4,8 +4,8 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from document_agent.database import create_database_engine
-from document_agent.db_models import DocumentModel
+from document_agent.database.database import create_database_engine
+from document_agent.database.db_models import DocumentModel
 from document_agent.models import Document
 
 
