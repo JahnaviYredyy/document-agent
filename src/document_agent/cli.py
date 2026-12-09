@@ -12,7 +12,7 @@ from document_agent.documents.pdf_reader import PDFReader
 
 class DocumentCLI:
 
-    MAX_PREVIEW_CHARS = 500
+    MAX_PREVIEW_CHARS = 2000
     MAX_CSV_ROWS = 5
     MAX_CSV_COLUMNS = 5
 

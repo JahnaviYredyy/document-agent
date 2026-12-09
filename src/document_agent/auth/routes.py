@@ -31,7 +31,7 @@ router = APIRouter(
 
 logger = logging.getLogger(__name__)
 
-MAX_PREVIEW_CHARS = 500
+MAX_PREVIEW_CHARS = 2000
 MAX_CSV_ROWS = 5
 MAX_CSV_COLUMNS = 5
 
@@ -155,6 +155,9 @@ def get_document(
                             "truncated": (
                                 len(page_text) > MAX_PREVIEW_CHARS
                             ),
+                            "ocr_confidence":page.get("ocr_confidence"),
+                            "selected_psm":page.get("selected_psm"),
+                            "selected_dpi":page["selected_dpi"],
                         }
 
                         # Preserve image information if the page
@@ -169,6 +172,8 @@ def get_document(
                             "text": None,
                             "message": "No extractable text found.",
                             "image_count": page["image_count"],
+                            "ocr_confidence":page.get("ocr_confidence"),
+                            "selected_psm":page.get("selected_psm"),
                         }
 
                     # If neither text nor images exist.

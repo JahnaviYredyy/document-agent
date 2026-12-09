@@ -1,132 +1,176 @@
-import pytesseract
+
 from pathlib import Path
 from pypdf import PdfReader
-from pdf2image import convert_from_path
-from document_agent.documents.ocr_config_selector import OCRConfigSelector
+
+from document_agent.documents.ocr_processor import OCRProcessor
+from document_agent.documents.pdf_image_extractor import PDFImageExtractor
+
 
 class PDFReader:
 
     def __init__(
         self,
-        language:str = "eng",
+        language: str = "eng",
         dpi: int = 300,
         oem: int = 1,
-        psm:int =3
+        psm: int = 3
     ):
         self.language = language
         self.dpi = dpi
         self.oem = oem
         self.psm = psm
 
-        self.config_selector = OCRConfigSelector()
+        self.ocr_processor = OCRProcessor(
+            language=language,
+            dpi=dpi,
+            oem=oem,
+            psm=psm
+        )
 
-    def get_ocr_config(self)->dict:
-        """Returns the current ocr configuration"""
+        self.image_extractor = PDFImageExtractor()
 
-        return{
-            "language":self.language,
-            "dpi":self.dpi,
-            "oem":self.oem,
-            "psm":self.psm,
-        }
+    def get_ocr_config(self) -> dict:
+        return self.ocr_processor.get_ocr_config()
+
+    def merge_text(self, pdf_text: str, ocr_text: str) -> str:
+        """Combine selectable PDF text and OCR text."""
+
+        if not pdf_text:
+            return ocr_text
+
+        if not ocr_text:
+            return pdf_text
+
+        # Avoid adding OCR text if the complete OCR result
+        # is already present in the PDF text.
+        normalize = lambda value: " ".join(value.lower().split())
+
+        if normalize(ocr_text) in normalize(pdf_text):
+            return pdf_text
+
+        return pdf_text + "\n" + ocr_text
 
     def read(self, file_path: Path) -> dict:
-        """Extract text and image information from a PDF."""
+        """Extract selectable text and image text from a PDF."""
 
         reader = PdfReader(file_path)
 
-        # Check whether the PDF is encrypted.
         if reader.is_encrypted:
-            raise ValueError(f"PDF is encrypted and cannot be read: {file_path.name}")
-            
+            raise ValueError(
+                f"PDF is encrypted and cannot be read: {file_path.name}"
+            )
+
         pages = []
         empty_pages = []
 
         for page_number, page in enumerate(reader.pages, start=1):
 
-            # Extract text from the current page.
-            extracted_text = (page.extract_text() or "").strip()
+            # Step 1: Extract selectable PDF text.
+            pdf_text = (page.extract_text() or "").strip()
 
-            # Detect images present on this page.
-            image_count = len(page.images)
+            extracted_text = pdf_text
 
-            has_text = bool(extracted_text)
-            has_images = image_count > 0
+            has_text = bool(pdf_text)
 
             text_source = "pdf" if has_text else None
+
             average_confidence = None
             selected_psm = None
+            selected_dpi = None
 
-            if not has_text:
-                images = convert_from_path(
-                    file_path,
-                    first_page=page_number,
-                    last_page=page_number,
-                    dpi=self.dpi,
-                )
+            # Step 2: Select DPI for rendering image regions.
+            selected_dpi = self.ocr_processor.config_selector.select_dpi(
+                page
+            )
 
-                if images:
-                    page_image = images[0]
+            # Step 3: Identify and extract image regions.
+            image_regions = self.image_extractor.extract_images(
+                file_path,
+                page_number,
+                dpi=selected_dpi
+            )
 
-                ocr_config=self.config_selector.select_config(page_image)
-                ocr_config["language"]=self.language
-                ocr_config["oem"]=self.oem
-                ocr_config["dpi"]=self.dpi
+            image_count = len(image_regions)
+            has_images = image_count > 0
 
-                selected_psm = ocr_config["psm"]
+            ocr_texts = []
+            ocr_results = []
 
-                ocr_data=pytesseract.image_to_data(
-                    page_image,
-                    lang=ocr_config["language"],
-                    config=(
-                        f" --oem{ocr_config['oem']}"
-                        f" --psm{selected_psm}"
-                    ),
-                    output_type=pytesseract.Output.DICT
-                )
+            # Step 4: Perform OCR on individual image regions.
+            if image_regions:
 
-                recognised_words=[
-                    word.strip()
-                    for word in ocr_data["text"]
-                    if word.strip()
-                ]
+                for region in image_regions:
 
-                ocr_text=" ".join(recognised_words)
+                    image = region["image"]
 
-                confidences=[
-                    float(conf)
-                    for word, conf in zip(
-                        ocr_data["text"],
-                        ocr_data["conf"]
+                    ocr_result = self.ocr_processor.process_image(
+                        image
                     )
-                    if word.strip() and float(conf)>=0
+
+                    if ocr_result["text"]:
+                        ocr_texts.append(ocr_result["text"])
+
+                    ocr_results.append(ocr_result)
+
+            # Step 5: Use full-page OCR if no image regions
+            # were detected and no selectable text exists.
+            elif not has_text:
+
+                ocr_result = self.ocr_processor.process_page(
+                    file_path,
+                    page_number,
+                    page
+                )
+
+                if ocr_result["text"]:
+                    ocr_texts.append(ocr_result["text"])
+
+                ocr_results.append(ocr_result)
+
+                selected_dpi = ocr_result["dpi"]
+
+            # Step 6: Combine OCR text from all image regions.
+            ocr_text = "\n".join(ocr_texts)
+
+            extracted_text = self.merge_text(
+                pdf_text,
+                ocr_text
+            )
+
+            # Step 7: Calculate OCR metadata.
+            if ocr_results:
+
+                confidences = [
+                    result["confidence"]
+                    for result in ocr_results
                 ]
 
                 average_confidence = (
-                    sum(confidence)/len(confidence)
-                    if confidence else 0
+                    sum(confidences) / len(confidences)
                 )
 
-                if average_confidence< 60:
-                    retry_psm = 6 if selected_psm != 6 else 3
-                    retry_text = pytesseract.image_to_string(
-                        page_image,
-                        lang=self.language,
-                        config=(
-                            f"--oem{self.oem}"
-                            f"--psm{retry.psm}"
-                        )
-                    ).strip()
+                # Report the PSM from the highest-confidence region.
+                best_result = max(
+                    ocr_results,
+                    key=lambda result: result["confidence"]
+                )
 
-                    if retry_text:
-                        ocr_text = retry_text
-                        selected_psm = retry_psm
-                    
-                if ocr_text:
-                    extracted_text = ocr_text
-                    has_text = True
+                selected_psm = best_result["psm"]
+
+                # Full-page fallback may have selected a different DPI.
+                if not image_regions:
+                    selected_dpi = ocr_results[0]["dpi"]
+
+            # Step 8: Determine the text source.
+            if ocr_text:
+                if pdf_text:
+                    text_source = "pdf+ocr"
+                else:
                     text_source = "ocr"
 
+            has_text = bool(extracted_text)
+
+            # Step 9: Store page information.
             pages.append({
                 "page_number": page_number,
                 "text": extracted_text,
@@ -134,8 +178,9 @@ class PDFReader:
                 "has_text": has_text,
                 "has_images": has_images,
                 "image_count": image_count,
-                "ocr_confidence":average_confidence,
-                "selected_psm":selected_psm
+                "ocr_confidence": average_confidence,
+                "selected_psm": selected_psm,
+                "selected_dpi": selected_dpi
             })
 
             if not has_text:
