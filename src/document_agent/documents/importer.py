@@ -51,7 +51,7 @@ class DocumentImporter:
         elif file_type == ".csv":
             self.csv_reader.read(file_path)
         elif file_type ==".pdf":
-            pdf_data = self.pdf_reader(file_path)
+            pdf_data = self.pdf_reader.read(file_path)
             page_count=pdf_data["page_count"]
         stored_path = self.storage.copy_to_storage(
             file_path,
