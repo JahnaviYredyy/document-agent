@@ -75,7 +75,8 @@ class QuestionRequest(BaseModel):
     limit: int = Field(
         default=5,
         ge=1,
-        le=20
+        le=20,
+        description="Number of relevant document chunks to retrieve"
     )
 
     document_id: str | None = None
@@ -461,17 +462,17 @@ def ask_question(
     current_user = Depends(get_current_user),
 ):
     """
-    Answer questions using document retrieval and Groq LLM.
+    Answer questions using relevant chunks  from all 
+    documents belonging to the currently logged in user
     """
 
     try:
 
         rag_service = RAGService(db)
 
-        result = rag_service.ask_question(
+        result = rag_service.ask_question(  
             question=request.question,
             limit=request.limit,
-            document_id=request.document_id,
             owner_id = current_user.id,
         )
 

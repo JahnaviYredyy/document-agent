@@ -11,6 +11,8 @@ from document_agent.database.db_models import DocumentModel
 
 class SemanticSearch:
     """Find semantically similar chunks belonging to a specific user."""
+    MAX_LIMIT = 20
+    DEFAULT_LIMIT = 5
 
     def __init__(self, db: Session):
         self.db = db
@@ -19,7 +21,7 @@ class SemanticSearch:
     def search(
         self,
         question: str,
-        limit: int = 5,
+        limit: int = DEFAULT_LIMIT,
         document_id: str | None = None,
         owner_id: str | None = None,
     ) -> list[dict]:
@@ -27,15 +29,15 @@ class SemanticSearch:
         if not question or not question.strip():
             raise ValueError("Question cannot be empty.")
 
-        if limit < 1:
-            raise ValueError("Limit must be greater than zero.")
-
         if not owner_id:
             raise ValueError("Owner ID is required for semantic search.")
 
+        if limit < 1 or limit > self.MAX_LIMIT:
+            raise ValueError(f"Limit must be 1 and {self.MAX_LIMIT}.")
+
         # Generate embedding for the question.
         question_embedding = (
-            self.embedding_generator.generate_embedding(question)
+            self.embedding_generator.generate_embedding(question.strip())
         )
 
         # Calculate cosine distance.
