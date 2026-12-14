@@ -16,6 +16,7 @@ class Document:
     status: str
     imported_at: str
     page_count: int | None = None
+    owner_id: str | None = None
 
     def __post_init__(self) ->None:
         """Validate document information after object creation."""
@@ -51,7 +52,8 @@ class Document:
         size_bytes: int,
         stored_path: str,
         status: str,
-        page_count: int | None = None
+        page_count: int | None = None,
+        owner_id: str | None = None,
     ) ->"Document":
         """Create a new Document object"""
 
@@ -64,5 +66,6 @@ class Document:
             stored_path=stored_path,
             status=status,
             imported_at=datetime.now(timezone.utc).isoformat(),
-            page_count=page_count
+            page_count=page_count,
+            owner_id=owner_id,
         )

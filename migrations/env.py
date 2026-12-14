@@ -3,8 +3,9 @@ from logging.config import fileConfig
 
 from alembic import context
 
-from document_agent.database import create_database_engine
-from document_agent.db_models import Base
+from document_agent.database.database import create_database_engine
+from document_agent.database.db_models import Base
+from document_agent.database.document_chunk import DocumentChunk
 
 config = context.config
 

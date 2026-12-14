@@ -9,6 +9,7 @@ from document_agent.api.schemas.auth import UserRegister, UserResponse, UserLogi
 from document_agent.database.db_models import UserModel
 from document_agent.repositories.user_repository import UserRepository
 from document_agent.auth.security import hash_password, verify_password, create_access_token
+from fastapi.security import OAuth2PasswordRequestForm
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -48,13 +49,13 @@ def register_user(
 
 @router.post("/login")
 def login_user(
-    user_data: UserLogin,
+    form_data: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
 ):
     user_repository = UserRepository(db)
 
     # Find the user using their email.
-    user = user_repository.get_by_email(user_data.email)
+    user = user_repository.get_by_email(form_data.username)
 
     # Check whether the user exists.
     if not user:
@@ -65,7 +66,7 @@ def login_user(
 
     # Verify the entered password against the stored hash.
     if not verify_password(
-        user_data.password,
+       form_data.password,
         user.hashed_password,
     ):
         raise HTTPException(
@@ -80,6 +81,6 @@ def login_user(
         "access_token":access_token,
         "token_type":"bearer",
         "user_id": user.id,
-        "email": user.email
+        "email": user.email,
     }
 

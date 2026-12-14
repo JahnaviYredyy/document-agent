@@ -11,9 +11,12 @@ dependencies = [
     "alembic>=1.20.1",
     "email-validator>=2.4.0",
     "fastapi[standard]>=0.165.0",
+    "groq>=1.7.0",
     "numpy>=2.5.4",
+    "openai>=3.66.0",
     "pandas>=3.1.1",
     "pdf2image>=1.17.1",
+    "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.9",
     "pwdlib[argon2]>=0.4.2",
     "pyjwt[crypto]>=2.15.1",
@@ -21,6 +24,8 @@ dependencies = [
     "pypdf>=7.0.1",
     "pytesseract>=0.3.13",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
+    "sentence-transformers>=6.3.0",
     "sqlalchemy>=2.1.9",
 ]
 

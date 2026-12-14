@@ -13,12 +13,8 @@ class DocumentRepository:
     """Handles database operations for documents."""
 
     def __init__(self, session: Session | None = None):
-        # If a session is provided, use it.
-        # FastAPI will provide one session per request.
+       
         self.session = session
-
-        # The CLI does not provide a session.
-        # Therefore, create and manage one internally.
         self.engine = None
         self.SessionLocal = None
 
@@ -45,6 +41,7 @@ class DocumentRepository:
                 document.imported_at
             ),
             page_count=document.page_count,
+            owner_id=document.owner_id,
         )
 
         if self.session is not None:
@@ -60,45 +57,55 @@ class DocumentRepository:
 
     def get_by_id(self, document_id: str):
         """Find a document using its ID."""
+        statement = select(DocumentModel).where(
+            DocumentModel.id == document_id
+        )
+
+        if owner_id is not None:
+            statement = statement.where(
+                DocumentModel.owner_id == owner_id
+            )
 
         if self.session is not None:
-            return self.session.get(
-                DocumentModel,
-                document_id,
-            )
+            return self.session.scalar(statement)
 
         with self.SessionLocal() as session:
-            return session.get(
-                DocumentModel,
-                document_id,
-            )
+            return session.scalar(statement)
     
-    def delete_by_id(self,document_id:str)->bool:
+    def delete_by_id(self,document_id:str,owner_id:str | None = None)->bool:
         """Delete a document record using its id"""
+
+        document = self.get_by_id(document_id,owner_id=owner_id,)
+
+        if document is None:
+            return False
+
         if self.session is not None:
             try:
-                document=self.session.get(
-                    DocumentModel,
-                    document_id,
-                )
-                if document is None:
-                    return False
                 self.session.delete(document)
                 self.session.commit()
                 return True
 
             except Exception:
-                self.session,rollback()
+                self.session.rollback()
                 raise
-        
-        with self.sessionLocal.begin() as session:
-            document=session.get(
+
+        with self.SessionLocal.begin() as session:
+            database_document = session.get(
                 DocumentModel,
                 document_id,
             )
-            if document is None:
+
+            if database_document is None:
                 return False
-            session.delete(document)
+                
+            if(
+                owner_id is not None
+                and database_document.owner_id !=owner_id
+            ):
+                return False
+            session.delete(database_document)
+
         return True
 
     def get_by_sha256(self, file_hash: str):
@@ -114,10 +121,20 @@ class DocumentRepository:
         with self.SessionLocal() as session:
             return session.scalar(statement)
 
-    def list_all(self):
+    def list_all(
+        self,
+        owner_id:str | None = None,
+    ):
         """Retrieve all documents."""
 
-        statement = select(DocumentModel).order_by(
+        statement = select(DocumentModel)
+
+        if owner_id is not None:
+            statement = statement.where(
+                DocumentModel.owner_id == owner_id
+            )
+
+        statement = statement.order_by(
             DocumentModel.imported_at.desc()
         )
 

@@ -1,6 +1,5 @@
-
+#This file extracts text from pdf using tesseract
 import pytesseract
-
 from pathlib import Path
 from pdf2image import convert_from_path
 
@@ -81,22 +80,20 @@ class OCRProcessor:
         }
 
     def process_image(self, image) -> dict:
-        """
-        Performs adaptive OCR on an extracted image region.
-        """
+        """Performs adaptive OCR on an extracted image region."""
 
-        # Step 1: Select OCR configuration.
+        #Select OCR configuration.
         ocr_config = self.config_selector.select_config(image)
 
         initial_psm = ocr_config["psm"]
 
-        # Step 2: First OCR attempt.
+        # First OCR attempt.
         best_result = self.perform_ocr(
             image,
             initial_psm
         )
 
-        # Step 3: Retry using alternate PSM.
+        # Retry using alternate PSM.
         if best_result["confidence"] < self.confidence_threshold:
 
             retry_psm = 6 if initial_psm != 6 else 3
@@ -109,7 +106,7 @@ class OCRProcessor:
             if retry_result["confidence"] > best_result["confidence"]:
                 best_result = retry_result
 
-        # Step 4: Return the best result.
+        # Return the best result.
         return {
             "text": best_result["text"],
             "confidence": best_result["confidence"],
@@ -122,15 +119,12 @@ class OCRProcessor:
         page_number: int,
         page
     ) -> dict:
-        """
-        Renders a complete PDF page and performs adaptive OCR.
-        Used for scanned pages.
-        """
+        """Renders a complete PDF page and performs adaptive OCR.Used for scanned pages."""
 
-        # Step 1: Select initial DPI.
+        # Select initial DPI.
         selected_dpi = self.config_selector.select_dpi(page)
 
-        # Step 2: Render the PDF page.
+        # Render the PDF page.
         images = convert_from_path(
             file_path,
             first_page=page_number,
@@ -148,10 +142,10 @@ class OCRProcessor:
 
         page_image = images[0]
 
-        # Step 3: Perform OCR.
+        # Perform OCR.
         best_result = self.process_image(page_image)
 
-        # Step 4: Retry at higher DPI if confidence is low.
+        # Retry at higher DPI if confidence is low.
         if (
             best_result["confidence"] < self.confidence_threshold
             and selected_dpi < self.max_dpi
@@ -179,7 +173,7 @@ class OCRProcessor:
                     best_result = retry_result
                     selected_dpi = retry_dpi
 
-        # Step 5: Return the best OCR result.
+        # Return the best OCR result.
         return {
             "text": best_result["text"],
             "confidence": best_result["confidence"],

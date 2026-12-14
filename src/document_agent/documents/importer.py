@@ -24,8 +24,14 @@ class DocumentImporter:
         self.csv_reader = csv_reader
         self.pdf_reader = pdf_reader
     
-    def import_file(self,file_path:Path)->Document:
+    def import_file(
+        self,
+        file_path:Path,
+        owner_id: str | None = None
+    )->Document:
+
         """Import one document and retunr its document record"""
+
         file_path = file_path.resolve()
         if not file_path.exists() or not file_path.is_file():
             raise FileNotFoundError(
@@ -66,12 +72,58 @@ class DocumentImporter:
                 stored_path=str(stored_path),
                 status="Success",
                 page_count=page_count,
+                owner_id=owner_id,
             )
             self.repository.add(document)
         except Exception:
             Path(stored_path).unlink(missing_ok=True)
             raise
         return document
+
+    def extract_pages(self,file_path:Path)->list[dict]:
+        """extract docs content in a common page format for the RAG processing pipeline"""
+
+        file_path = file_path.resolve()
+        file_type = file_path.suffix.lower()
+
+        if file_type in {".txt",".md"}:
+            text = file_path.read_text(encoding="utf-8")
+
+            return[{
+                "page_number":1,
+                "text":text
+            }]
+        
+        elif file_type == ".csv":
+            rows = self.csv_reader.read(file_path)
+
+            if not rows:
+                return[]
+            headers = list(rows[0].keys())
+
+            lines=[
+                " | ".join(headers)
+            ]
+
+            for row in rows:
+                lines.append(
+                    " | ".join(
+                        str(row.get(header,""))
+                        for header in headers 
+                    )
+                )
+            return[{
+                "page_number":1,
+                "text":"\n".join(lines)
+            }]
+
+        elif file_type ==".pdf":
+            pdf_data = self.pdf_reader.read(file_path)
+            return pdf_data["pages"]
+        else:
+            raise ValueError(
+                f"unsupported file type:{file_type}"
+            )
 
     def import_folder(self, folder_path: Path) -> int:
 

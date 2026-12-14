@@ -1,4 +1,4 @@
-
+#This file identifies images embedded in pdf and determine their positions
 import fitz
 
 from pathlib import Path
@@ -6,10 +6,7 @@ from PIL import Image
 
 
 class PDFImageExtractor:
-    """
-    Identifies embedded image regions in PDF pages
-    and renders those regions as PIL images.
-    """
+    """Identifies embedded image regions in PDF pages and renders those regions as PIL images."""
 
     def extract_images(
         self,

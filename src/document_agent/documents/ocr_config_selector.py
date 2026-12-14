@@ -6,13 +6,13 @@ class OCRConfigSelector:
         page_width = float(page.mediabox.width)
         page_height = float(page.mediabox.height)
 
-        width_inches = page_width/72
+        width_inches = page_width/72        # 1 inch = 72 pdf points
         height_inches = page_height/72
 
         if width_inches <5.5 or height_inches <5.5:
             return 400
         else:
-            return 300
+            return 300 
             
     def select_config(self,image)->dict:
         """Analyze a page image and select suitable ocr settings"""

@@ -29,4 +29,4 @@ class DocumentModel(Base):
     status:Mapped[str]=mapped_column(String(50),nullable=False,)
     imported_at:Mapped[object]=mapped_column(DateTime(timezone=True),nullable=False,)
     page_count:Mapped[int | None]=mapped_column(Integer,nullable=True,)
-    owner_id:Mapped[str|None]=mapped_column(String(36),ForeignKey("users.id"),nullable=True,)
+    owner_id:Mapped[str|None]=mapped_column(String(40),ForeignKey("users.id"),nullable=True,)

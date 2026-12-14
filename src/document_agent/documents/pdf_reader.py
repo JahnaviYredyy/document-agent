@@ -1,4 +1,4 @@
-
+#This file is responsible to extract text from pdf 
 from pathlib import Path
 from pypdf import PdfReader
 
@@ -65,7 +65,7 @@ class PDFReader:
 
         for page_number, page in enumerate(reader.pages, start=1):
 
-            # Step 1: Extract selectable PDF text.
+            # Extract selectable PDF text.
             pdf_text = (page.extract_text() or "").strip()
 
             extracted_text = pdf_text
@@ -78,12 +78,12 @@ class PDFReader:
             selected_psm = None
             selected_dpi = None
 
-            # Step 2: Select DPI for rendering image regions.
+            # Select DPI for rendering image regions.
             selected_dpi = self.ocr_processor.config_selector.select_dpi(
                 page
             )
 
-            # Step 3: Identify and extract image regions.
+            # Identify and extract image regions.
             image_regions = self.image_extractor.extract_images(
                 file_path,
                 page_number,
@@ -96,7 +96,7 @@ class PDFReader:
             ocr_texts = []
             ocr_results = []
 
-            # Step 4: Perform OCR on individual image regions.
+            # Perform OCR on individual image regions.
             if image_regions:
 
                 for region in image_regions:
@@ -112,8 +112,7 @@ class PDFReader:
 
                     ocr_results.append(ocr_result)
 
-            # Step 5: Use full-page OCR if no image regions
-            # were detected and no selectable text exists.
+            # Use full-page OCR if no image regions were detected and no selectable text exists.
             elif not has_text:
 
                 ocr_result = self.ocr_processor.process_page(
@@ -129,7 +128,7 @@ class PDFReader:
 
                 selected_dpi = ocr_result["dpi"]
 
-            # Step 6: Combine OCR text from all image regions.
+            #Combine OCR text from all image regions.
             ocr_text = "\n".join(ocr_texts)
 
             extracted_text = self.merge_text(
@@ -137,7 +136,7 @@ class PDFReader:
                 ocr_text
             )
 
-            # Step 7: Calculate OCR metadata.
+            # Calculate OCR metadata.
             if ocr_results:
 
                 confidences = [
@@ -161,7 +160,7 @@ class PDFReader:
                 if not image_regions:
                     selected_dpi = ocr_results[0]["dpi"]
 
-            # Step 8: Determine the text source.
+            # Determine the text source.
             if ocr_text:
                 if pdf_text:
                     text_source = "pdf+ocr"
@@ -170,7 +169,7 @@ class PDFReader:
 
             has_text = bool(extracted_text)
 
-            # Step 9: Store page information.
+            # Store page information.
             pages.append({
                 "page_number": page_number,
                 "text": extracted_text,
