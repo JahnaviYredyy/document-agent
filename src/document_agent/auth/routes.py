@@ -19,7 +19,7 @@ from fastapi import (
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from document_agent.api.dependencies import get_db,get_current_user
+from document_agent.api.dependencies import get_db, get_current_user
 from document_agent.api.document_schemas import DocumentResponse
 
 from document_agent.documents.repository import DocumentRepository
@@ -27,6 +27,8 @@ from document_agent.documents.importer import DocumentImporter
 from document_agent.documents.storage import DocumentStorage
 from document_agent.documents.csv_reader import CSVReader
 from document_agent.documents.pdf_reader import PDFReader
+
+from document_agent.database.db_models import DocumentModel
 
 from document_agent.services.document_ingestion import DocumentIngestionService
 from document_agent.services.semantic_search import SemanticSearch
@@ -40,11 +42,114 @@ router = APIRouter(
 
 logger = logging.getLogger(__name__)
 
+
+# Preview configuration
 MAX_PREVIEW_CHARS = 2000
 MAX_CSV_ROWS = 5
 MAX_CSV_COLUMNS = 5
 
 
+def generate_preview_text(
+    file_type: str,
+    file_path: Path,
+    pages: list[dict],
+) -> str:
+    """Generate a limited text preview based on file type."""
+
+    file_type = file_type.lower()
+
+    if not file_type.startswith("."):
+        file_type = "." + file_type
+
+    # PDF preview: first 2000 characters per page
+    if file_type == ".pdf":
+
+        preview_parts = []
+
+        for page in pages:
+
+            page_number = page.get("page_number", "unknown")
+            page_text = page.get("text") or ""
+
+            preview_parts.append(
+                f"PAGE {page_number}\n"
+            )
+
+            if page_text.strip():
+
+                preview_parts.append(
+                    page_text[:MAX_PREVIEW_CHARS]
+                )
+
+                if len(page_text) > MAX_PREVIEW_CHARS:
+                    preview_parts.append(
+                        "\n[Page preview truncated]"
+                    )
+
+            else:
+
+                preview_parts.append(
+                    "No readable text was extracted from this page."
+                )
+
+            preview_parts.append("\n\n")
+
+        return "".join(preview_parts).strip()
+
+    # TXT and Markdown preview: first 2000 characters
+    elif file_type in {".txt", ".md"}:
+
+        text = "\n\n".join(
+            page.get("text", "")
+            for page in pages
+            if page.get("text")
+        )
+
+        preview = text[:MAX_PREVIEW_CHARS]
+
+        if len(text) > MAX_PREVIEW_CHARS:
+            preview += "\n\n[Preview truncated]"
+
+        return preview
+
+    # CSV preview: first 5 rows and 5 columns
+    elif file_type == ".csv":
+
+        csv_reader = CSVReader()
+        rows = csv_reader.read(file_path)
+
+        if not rows:
+            return "CSV contains headers but no data rows."
+
+        columns = list(rows[0].keys())[:MAX_CSV_COLUMNS]
+
+        preview_lines = []
+
+        preview_lines.append(" | ".join(columns))
+        preview_lines.append("-" * 40)
+
+        for row in rows[:MAX_CSV_ROWS]:
+
+            values = [
+                str(row.get(column, ""))
+                for column in columns
+            ]
+
+            preview_lines.append(" | ".join(values))
+
+        if len(rows) > MAX_CSV_ROWS:
+            preview_lines.append(
+                "[Additional rows not shown]"
+            )
+
+        if len(rows[0]) > MAX_CSV_COLUMNS:
+            preview_lines.append(
+                "[Additional columns are not shown]"
+            )
+
+        return "\n".join(preview_lines)
+
+    return "Preview is not supported for this file type."
 
 
 class SemanticSearchRequest(BaseModel):
@@ -52,13 +157,13 @@ class SemanticSearchRequest(BaseModel):
     question: str = Field(
         ...,
         min_length=1,
-        description="Question to search for in uploaded documents"
+        description="Question to search for in uploaded documents",
     )
 
     limit: int = Field(
         default=5,
         ge=1,
-        le=20
+        le=20,
     )
 
     document_id: str | None = None
@@ -69,35 +174,35 @@ class QuestionRequest(BaseModel):
     question: str = Field(
         ...,
         min_length=1,
-        description="Question to ask about uploaded documents"
+        description="Question to ask about uploaded documents",
     )
 
     limit: int = Field(
         default=5,
         ge=1,
         le=20,
-        description="Number of relevant document chunks to retrieve"
+        description="Number of relevant document chunks to retrieve",
     )
 
     document_id: str | None = None
-
 
 @router.get("/", response_model=list[DocumentResponse])
 def list_documents(
     file_type: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
-    """Retrieve documents with optional filtering."""
+    """Retrieve documents belonging to the logged-in user."""
 
     repository = DocumentRepository(session=db)
 
     documents = repository.list_all(
-        owner_id = current_user.id
+        owner_id=current_user.id
     )
 
     if file_type:
+
         file_type = file_type.lower()
 
         documents = [
@@ -115,162 +220,26 @@ def get_document(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Retrieve document details and its content preview."""
+    """Retrieve document details and its saved preview."""
 
     repository = DocumentRepository(session=db)
 
     document = repository.get_by_id(
         document_id,
-        owner_id = current_user.id,
+        owner_id=current_user.id,
     )
 
     if document is None:
+
         raise HTTPException(
             status_code=404,
             detail=f"Document with ID '{document_id}' not found",
         )
 
-    file_path = Path(document.stored_path)
+    preview = document.preview_text
 
-    if not file_path.is_file():
-
-        preview = {
-            "error": "Stored file is missing or is not a valid file."
-        }
-
-    else:
-
-        file_type = document.file_type.lower()
-
-        if not file_type.startswith("."):
-            file_type = "." + file_type
-
-        try:
-
-            # TXT and Markdown preview.
-            if file_type in {".txt", ".md"}:
-
-                text = file_path.read_text(
-                    encoding="utf-8",
-                    errors="replace",
-                )
-
-                preview = {
-                    "text": text[:MAX_PREVIEW_CHARS],
-                    "truncated": len(text) > MAX_PREVIEW_CHARS,
-                }
-
-            # CSV preview.
-            elif file_type == ".csv":
-
-                csv_reader = CSVReader()
-                rows = csv_reader.read(file_path)
-
-                if not rows:
-
-                    preview = {
-                        "columns": [],
-                        "rows": [],
-                        "message": "CSV contains headers but no data rows.",
-                    }
-
-                else:
-
-                    columns = list(rows[0].keys())[:MAX_CSV_COLUMNS]
-
-                    preview_rows = [
-                        {
-                            column: row[column]
-                            for column in columns
-                        }
-                        for row in rows[:MAX_CSV_ROWS]
-                    ]
-
-                    preview = {
-                        "columns": columns,
-                        "rows": preview_rows,
-                        "truncated_rows": len(rows) > MAX_CSV_ROWS,
-                        "truncated_columns": (
-                            len(rows[0]) > MAX_CSV_COLUMNS
-                        ),
-                    }
-
-            # PDF preview.
-            elif file_type == ".pdf":
-
-                pdf_reader = PDFReader()
-                pdf_data = pdf_reader.read(file_path)
-
-                preview_pages = []
-
-                for page in pdf_data["pages"]:
-
-                    if page["has_text"]:
-
-                        page_text = page["text"]
-
-                        page_preview = {
-                            "page_number": page["page_number"],
-                            "text": page_text[:MAX_PREVIEW_CHARS],
-                            "text_source": page["text_source"],
-                            "truncated": (
-                                len(page_text) > MAX_PREVIEW_CHARS
-                            ),
-                            "ocr_confidence": page.get("ocr_confidence"),
-                            "selected_psm": page.get("selected_psm"),
-                            "selected_dpi": page["selected_dpi"],
-                        }
-
-                        if page["has_images"]:
-                            page_preview["image_count"] = page["image_count"]
-
-                    elif page["has_images"]:
-
-                        page_preview = {
-                            "page_number": page["page_number"],
-                            "text": None,
-                            "message": "No extractable text found.",
-                            "image_count": page["image_count"],
-                            "ocr_confidence": page.get("ocr_confidence"),
-                            "selected_psm": page.get("selected_psm"),
-                        }
-
-                    else:
-
-                        page_preview = {
-                            "page_number": page["page_number"],
-                            "text": None,
-                            "message": "No extractable text found.",
-                        }
-
-                    preview_pages.append(page_preview)
-
-                preview = {
-                    "page_count": pdf_data["page_count"],
-                    "pages": preview_pages,
-                }
-
-            else:
-
-                preview = {
-                    "message": "Preview is not supported for this file type."
-                }
-
-        except (OSError, ValueError) as error:
-
-            preview = {
-                "error": f"Unable to read document: {error}"
-            }
-
-        except Exception as error:
-
-            logger.exception(
-                "Unexpected error while generating preview"
-            )
-
-            preview = {
-                "error": f"Unable to generate preview: {error}"
-            }
+    if not preview:
+        preview = "Preview is not available for this document."
 
     response_data = DocumentResponse.model_validate(
         document
@@ -280,6 +249,7 @@ def get_document(
 
     return response_data
 
+
 @router.post(
     "/",
     response_model=DocumentResponse,
@@ -288,11 +258,11 @@ def get_document(
 def upload_document(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """
     Upload a document, extract its content,
-    generate embeddings and store its chunks.
+    generate embeddings, save chunks and generate preview.
     """
 
     if not file.filename:
@@ -302,7 +272,7 @@ def upload_document(
             detail="No filename provided.",
         )
 
-    # Remove directory information from the filename.
+    # Remove directory information from filename.
     filename = Path(
         file.filename.replace("\\", "/")
     ).name
@@ -325,7 +295,8 @@ def upload_document(
 
     document = None
 
-    # Clean up metadata and stored file if ingestion fails.
+    # Clean up document metadata and stored file
+    # if processing fails.
     def cleanup_imported_document():
 
         if document is None:
@@ -333,9 +304,16 @@ def upload_document(
 
         try:
 
-            repository.delete_by_id(document.id)
+            db.rollback()
 
-            Path(document.stored_path).unlink(missing_ok=True)
+            repository.delete_by_id(
+                document.id,
+                owner_id=current_user.id,
+            )
+
+            Path(document.stored_path).unlink(
+                missing_ok=True
+            )
 
         except Exception:
 
@@ -356,21 +334,55 @@ def upload_document(
                     destination,
                 )
 
-            #Import the document and save its metadata.
-            document = importer.import_file(temp_path,owner_id=current_user.id)
+            # Import document and save metadata.
+            document = importer.import_file(
+                temp_path,
+                owner_id=current_user.id,
+            )
 
-        #Extract document text.
+        # Extract text from the stored document.
         pages = importer.extract_pages(
             Path(document.stored_path)
         )
 
-        #Clean text, create chunks and generate embeddings.
-        ingestion_service = DocumentIngestionService(db=db)
+        # Generate embeddings and save document chunks.
+        ingestion_service = DocumentIngestionService(
+            db=db
+        )
 
         chunk_count = ingestion_service.process_document(
             document_id=document.id,
             pages=pages,
         )
+
+        # Generate preview from already extracted content.
+        preview_text = generate_preview_text(
+            file_type=document.file_type,
+            file_path=Path(document.stored_path),
+            pages=pages,
+        )
+
+        # Fetch the SQLAlchemy ORM object.
+        # Do not call db.refresh() on the domain Document object.
+        db_document = db.get(
+            DocumentModel,
+            document.id,
+        )
+
+        if db_document is None:
+
+            raise HTTPException(
+                status_code=500,
+                detail="Uploaded document was not found in the database.",
+            )
+
+        # Save preview in PostgreSQL.
+        db_document.preview_text = preview_text
+
+        db.commit()
+
+        # Refresh the SQLAlchemy object.
+        db.refresh(db_document)
 
         logger.info(
             "Document %s processed into %s chunks",
@@ -378,7 +390,14 @@ def upload_document(
             chunk_count,
         )
 
-        return document
+        # Prepare API response.
+        response_data = DocumentResponse.model_validate(
+            db_document
+        ).model_dump()
+
+        response_data["preview"] = preview_text
+
+        return response_data
 
     except FileExistsError as error:
 
@@ -386,6 +405,11 @@ def upload_document(
             status_code=409,
             detail=str(error),
         ) from error
+
+    except HTTPException:
+
+        cleanup_imported_document()
+        raise
 
     except (ValueError, UnicodeDecodeError) as error:
 
@@ -413,11 +437,14 @@ def upload_document(
 
         file.file.close()
 
-@router.post("/search", tags=["Semantic Search"])
+@router.post(
+    "/search",
+    tags=["Semantic Search"],
+)
 def search_documents(
     request: SemanticSearchRequest,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Find relevant document chunks using semantic search."""
 
@@ -429,51 +456,57 @@ def search_documents(
             question=request.question,
             limit=request.limit,
             document_id=request.document_id,
-            owner_id = current_user.id,
+            owner_id=current_user.id,
         )
 
         return {
             "question": request.question,
             "total_results": len(results),
-            "results": results
+            "results": results,
         }
 
     except ValueError as error:
 
         raise HTTPException(
             status_code=400,
-            detail=str(error)
+            detail=str(error),
         ) from error
 
     except Exception as error:
 
-        logger.exception("Semantic search failed")
+        logger.exception(
+            "Semantic search failed"
+        )
 
         raise HTTPException(
             status_code=500,
-            detail="Unable to search documents."
+            detail="Unable to search documents.",
         ) from error
 
 
-@router.post("/ask", tags=["Document Q&A"])
+
+@router.post(
+    "/ask",
+    tags=["Document Q&A"],
+)
 def ask_question(
     request: QuestionRequest,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """
-    Answer questions using relevant chunks  from all 
-    documents belonging to the currently logged in user
+    Answer questions using relevant chunks from all
+    documents belonging to the logged-in user.
     """
 
     try:
 
         rag_service = RAGService(db)
 
-        result = rag_service.ask_question(  
+        result = rag_service.ask_question(
             question=request.question,
             limit=request.limit,
-            owner_id = current_user.id,
+            owner_id=current_user.id,
         )
 
         return result
@@ -482,7 +515,7 @@ def ask_question(
 
         raise HTTPException(
             status_code=400,
-            detail=str(error)
+            detail=str(error),
         ) from error
 
     except Exception as error:
@@ -493,14 +526,15 @@ def ask_question(
 
         raise HTTPException(
             status_code=500,
-            detail="Unable to generate an answer."
+            detail="Unable to generate an answer.",
         ) from error
+
 
 @router.delete("/{document_id}")
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
-    current_user = Depends(get_current_user),
+    current_user=Depends(get_current_user),
 ):
     """Delete a document from the database and storage."""
 
@@ -508,7 +542,7 @@ def delete_document(
 
     document = repository.get_by_id(
         document_id,
-        owner_id = current_user.id,
+        owner_id=current_user.id,
     )
 
     if document is None:
@@ -525,7 +559,7 @@ def delete_document(
 
         deleted = repository.delete_by_id(
             document_id,
-            owner_id = current_user.id,
+            owner_id=current_user.id,
         )
 
         if not deleted:

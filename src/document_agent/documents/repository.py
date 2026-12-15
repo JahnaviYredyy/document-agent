@@ -55,7 +55,7 @@ class DocumentRepository:
             with self.SessionLocal.begin() as session:
                 session.add(database_document)
 
-    def get_by_id(self, document_id: str):
+    def get_by_id(self, document_id: str,owner_id:str | None = None,):
         """Find a document using its ID."""
         statement = select(DocumentModel).where(
             DocumentModel.id == document_id
@@ -153,3 +153,43 @@ class DocumentRepository:
 
         if self.engine is not None:
             self.engine.dispose()
+
+    def preview_text(
+        self,
+        document_id: str,
+        preview_text: str,
+        owner_id: str,
+    ) -> bool:
+        """Update the saved preview text for a document"""
+        document = self.get_by_id(
+            document_id,
+            owner_id = owner_id,
+        )
+
+        if document is None:
+            return False
+
+        document.preview_text = preview_text
+
+        if self.session is not None:
+            try:
+                self.session.commit()
+                return True 
+            except Exception:
+                self.session.rollback()
+                raise
+            
+        with self.SessionLocal.begin() as session:
+            database_document =  session.get(
+                DocumentModel,
+                document_id,
+            )
+
+            if(
+                database_document is None
+                or database_document.owner_id !=owner_id
+            ):
+                return False
+            database_document.preview_text = preview_text
+
+        return True

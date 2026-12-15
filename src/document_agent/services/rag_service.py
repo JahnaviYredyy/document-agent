@@ -1,3 +1,4 @@
+#this file is used when we execute ask endpoint
 
 from sqlalchemy.orm import Session
 
@@ -24,21 +25,21 @@ class RAGService:
     ) -> dict:
         """Retrieve relevant user-specific chunks and generate an answer."""
 
-        # Step 1: Validate question.
+        # Validate question.
         if not question or not question.strip():
             raise ValueError("Question cannot be empty.")
 
-        # Step 2: Validate authenticated user.
+        # Validate authenticated user.
         if not owner_id:
             raise ValueError("Owner ID is required.")
 
-        # Step 3: Validate Top-K limit.
+        # Validate Top-K limit.
         if limit < 1 or limit > self.MAX_LIMIT:
             raise ValueError(
                 f"Limit must be between 1 and {self.MAX_LIMIT}."
             )
 
-        # Step 4: Retrieve Top-K relevant chunks.
+        # Retrieve Top-K relevant chunks.
         retrieved_chunks = self.semantic_search.search(
             question=question.strip(),
             limit=limit,
@@ -46,7 +47,7 @@ class RAGService:
             owner_id=owner_id,
         )
 
-        # Step 5: Handle empty retrieval results.
+        # Handle empty retrieval results.
         if not retrieved_chunks:
             return {
                 "question": question,
@@ -58,13 +59,13 @@ class RAGService:
                 "sources": [],
             }
 
-        # Step 6: Generate answer using Groq.
+        #  Generate answer using Groq.
         answer = self.llm_service.generate_answer(
             question=question.strip(),
             retrieved_chunks=retrieved_chunks,
         )
 
-        # Step 7: Prepare source information.
+        # Prepare source information.
         sources = [
             {
                 "document_id": chunk["document_id"],
@@ -76,7 +77,7 @@ class RAGService:
             for chunk in retrieved_chunks
         ]
 
-        # Step 8: Return final response.
+        #  Return final response.
         return {
             "question": question,
             "answer": answer,

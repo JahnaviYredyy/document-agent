@@ -1,6 +1,7 @@
 from sqlalchemy import BigInteger,DateTime,Integer,String,Text,ForeignKey,func
 from sqlalchemy.orm import DeclarativeBase,Mapped,mapped_column
 
+
 class Base(DeclarativeBase):
     """Base class for all declarative models"""
     pass
@@ -30,3 +31,4 @@ class DocumentModel(Base):
     imported_at:Mapped[object]=mapped_column(DateTime(timezone=True),nullable=False,)
     page_count:Mapped[int | None]=mapped_column(Integer,nullable=True,)
     owner_id:Mapped[str|None]=mapped_column(String(40),ForeignKey("users.id"),nullable=True,)
+    preview_text:Mapped[str|None]=mapped_column(Text,nullable=True,)

@@ -14,7 +14,7 @@ class DocumentResponse(BaseModel):                #Basemodel is the base class p
     status:str
     imported_at:datetime
     page_count:int |None = None
-    preview: dict[str,Any] |None = None
+    preview: str |None = None
 
 
 
