@@ -17,7 +17,11 @@ export async function registerUser(email, password) {
     const data = await response.json();
 
     if (!response.ok) {
-        throw new Error(data.detail || "Registration failed.");
+        throw new Error(
+            typeof data.detail === "string"
+                ? data.detail
+                : JSON.stringify(data.detail || "Registration failed.")
+        );
     }
 
     return data;
@@ -42,7 +46,11 @@ export async function loginUser(email, password) {
     const data = await response.json();
 
     if (!response.ok) {
-        throw new Error(data.detail || "Login failed.");
+        throw new Error(
+            typeof data.detail === "string"
+                ? data.detail
+                : JSON.stringify(data.detail || "Login failed.")
+        );
     }
 
     // Save the JWT token for authenticated API requests.
@@ -80,12 +88,26 @@ export async function authenticatedFetch(endpoint, options = {}) {
     return response;
 }
 
-
+// Handle API responses and errors
 async function handleApiResponse(response) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-        throw new Error(data.detail || "Something went wrong.");
+        const detail = data.detail;
+
+        let message = "Something went wrong.";
+
+        if (typeof detail === "string") {
+            message = detail;
+        } else if (Array.isArray(detail)) {
+            message = detail
+                .map((item) => item.msg || JSON.stringify(item))
+                .join(", ");
+        } else if (detail && typeof detail === "object") {
+            message = JSON.stringify(detail);
+        }
+
+        throw new Error(message);
     }
 
     return data;
@@ -98,10 +120,14 @@ export async function getDocuments() {
     return handleApiResponse(response);
 }
 
-// Upload a document.
-export async function uploadDocument(file) {
+// Upload multiple documents.
+export async function uploadDocuments(files) {
     const formData = new FormData();
-    formData.append("file", file);
+
+    // IMPORTANT: Use "files" to match the FastAPI endpoint.
+    files.forEach((file) => {
+        formData.append("files", file);
+    });
 
     const response = await authenticatedFetch("/documents/", {
         method: "POST",
@@ -132,6 +158,7 @@ export async function deleteDocument(documentId) {
     return handleApiResponse(response);
 }
 
+// Ask a question about uploaded documents.
 export async function askDocumentQuestion(question, limit = 5) {
     const response = await authenticatedFetch("/documents/ask", {
         method: "POST",
@@ -146,4 +173,29 @@ export async function askDocumentQuestion(question, limit = 5) {
 
     return handleApiResponse(response);
 }
+export async function getDocumentFile(documentId) {
+    const response = await authenticatedFetch(
+        `/documents/${documentId}/file`
+    );
 
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const detail = data.detail;
+
+        let message = "Unable to load PDF preview.";
+
+        if (typeof detail === "string") {
+            message = detail;
+        } else if (Array.isArray(detail)) {
+            message = detail
+                .map((item) => item.msg || JSON.stringify(item))
+                .join(", ");
+        } else if (detail && typeof detail === "object") {
+            message = JSON.stringify(detail);
+        }
+
+        throw new Error(message);
+    }
+
+    return response.blob();
+}
