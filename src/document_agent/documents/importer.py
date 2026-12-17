@@ -23,106 +23,130 @@ class DocumentImporter:
         self.repository = repository
         self.csv_reader = csv_reader
         self.pdf_reader = pdf_reader
-    
+
     def import_file(
         self,
-        file_path:Path,
-        owner_id: str | None = None
-    )->Document:
-
-        """Import one document and retunr its document record"""
+        file_path: Path,
+        owner_id: str | None = None,
+    ) -> Document:
+        """Validate and store a document without performing OCR."""
 
         file_path = file_path.resolve()
+
         if not file_path.exists() or not file_path.is_file():
             raise FileNotFoundError(
-                f"File does not exist:{file_path}"
+                f"File does not exist: {file_path}"
             )
-        file_type=file_path.suffix.lower()
+
+        file_type = file_path.suffix.lower()
+
         if file_type not in self.SUPPORTED_TYPES:
             raise ValueError(
-                f"Unsupported file tye:{file_type}"
+                f"Unsupported file type: {file_type}"
             )
+
+        # Calculate the document hash.
         file_hash = self.storage.calculate_hash(file_path)
+
+        # Check for duplicate content.
         existing_document = self.repository.get_by_sha256(
             file_hash
         )
+
         if existing_document is not None:
             raise FileExistsError(
-                f"Duplicate Document:{file_path.name}"
+                f"Duplicate document: {file_path.name}"
             )
-        page_count=None
 
-        if file_type in {".txt",".md"}:
+        # Validate file content without performing PDF OCR.
+        if file_type in {".txt", ".md"}:
             file_path.read_text(encoding="utf-8")
+
         elif file_type == ".csv":
             self.csv_reader.read(file_path)
-        elif file_type ==".pdf":
-            pdf_data = self.pdf_reader.read(file_path)
-            page_count=pdf_data["page_count"]
+
+        # PDF extraction is intentionally postponed.
+        # It will happen inside the background task.
+
+        # Copy the original file to managed storage.
         stored_path = self.storage.copy_to_storage(
             file_path,
             file_hash,
         )
+
         try:
-            document=Document.create(
+            document = Document.create(
                 original_name=file_path.name,
                 file_type=file_type,
                 sha256=file_hash,
                 size_bytes=file_path.stat().st_size,
                 stored_path=str(stored_path),
-                status="Success",
-                page_count=page_count,
+                status="processing",
+                page_count=None,
                 owner_id=owner_id,
             )
+
             self.repository.add(document)
+
         except Exception:
             Path(stored_path).unlink(missing_ok=True)
             raise
+
         return document
 
-    def extract_pages(self,file_path:Path)->list[dict]:
-        """extract docs content in a common page format for the RAG processing pipeline"""
+    def extract_pages(
+        self,
+        file_path: Path,
+    ) -> list[dict]:
+        """Extract document content in a common page format."""
 
         file_path = file_path.resolve()
         file_type = file_path.suffix.lower()
 
-        if file_type in {".txt",".md"}:
+        if file_type in {".txt", ".md"}:
+
             text = file_path.read_text(encoding="utf-8")
 
-            return[{
-                "page_number":1,
-                "text":text
+            return [{
+                "page_number": 1,
+                "text": text,
             }]
-        
+
         elif file_type == ".csv":
+
             rows = self.csv_reader.read(file_path)
 
             if not rows:
-                return[]
+                return []
+
             headers = list(rows[0].keys())
 
-            lines=[
+            lines = [
                 " | ".join(headers)
             ]
 
             for row in rows:
                 lines.append(
                     " | ".join(
-                        str(row.get(header,""))
-                        for header in headers 
+                        str(row.get(header, ""))
+                        for header in headers
                     )
                 )
-            return[{
-                "page_number":1,
-                "text":"\n".join(lines)
+
+            return [{
+                "page_number": 1,
+                "text": "\n".join(lines),
             }]
 
-        elif file_type ==".pdf":
+        elif file_type == ".pdf":
+
             pdf_data = self.pdf_reader.read(file_path)
+
             return pdf_data["pages"]
+
         else:
             raise ValueError(
-                f"unsupported file type:{file_type}"
+                f"Unsupported file type: {file_type}"
             )
 
     def import_folder(self, folder_path: Path) -> int:
@@ -139,7 +163,6 @@ class DocumentImporter:
                 f"Not a directory: {folder_path}"
             )
 
-        # Get existing documents from PostgreSQL.
         documents = self.repository.list_all()
 
         existing_hashes = {
@@ -178,72 +201,56 @@ class DocumentImporter:
                     )
                     continue
 
-                # Calculate SHA-256 hash.
                 file_hash = self.storage.calculate_hash(
                     resolved_path
                 )
 
-                # Check for duplicate documents.
                 if file_hash in existing_hashes:
                     print(
                         f"Duplicate skipped: {file_path.name}"
                     )
                     continue
 
-                page_count = None
-
-                # Validate text and Markdown files.
+                # Validate content.
                 if file_type in {".txt", ".md"}:
                     resolved_path.read_text(encoding="utf-8")
 
-                # Validate CSV files.
                 elif file_type == ".csv":
                     self.csv_reader.read(resolved_path)
 
-                # Read PDF information.
                 elif file_type == ".pdf":
-                    pdf_data = self.pdf_reader.read(
-                        resolved_path
-                    )
+                    # Retain synchronous PDF processing for folder imports.
+                    pdf_data = self.pdf_reader.read(resolved_path)
 
                     page_count = pdf_data["page_count"]
 
-                    for page in pdf_data["pages"]:
+                else:
+                    page_count = None
 
-                        if not page["has_text"]:
-                            print(
-                                f"Page {page['page_number']} of "
-                                f"{file_path.name}: "
-                                "No extractable text found."
-                            )
+                if file_type != ".pdf":
+                    page_count = None
 
-                        if page["has_images"]:
-                            print(
-                                f"Page {page['page_number']} of "
-                                f"{file_path.name} contains "
-                                f"{page['image_count']} image(s). "
-                                "Text inside images may require OCR."
-                            )
-
-                # Copy actual file to managed storage.
                 stored_path = self.storage.copy_to_storage(
                     resolved_path,
                     file_hash,
                 )
 
-                # Create document object.
-                document = Document.create(
-                    original_name=resolved_path.name,
-                    file_type=file_type,
-                    sha256=file_hash,
-                    size_bytes=resolved_path.stat().st_size,
-                    stored_path=str(stored_path),
-                    status="success",
-                    page_count=page_count,
-                )
+                try:
+                    document = Document.create(
+                        original_name=resolved_path.name,
+                        file_type=file_type,
+                        sha256=file_hash,
+                        size_bytes=resolved_path.stat().st_size,
+                        stored_path=str(stored_path),
+                        status="completed",
+                        page_count=page_count,
+                    )
 
-                # Save metadata in PostgreSQL.
-                self.repository.add(document)
+                    self.repository.add(document)
+
+                except Exception:
+                    Path(stored_path).unlink(missing_ok=True)
+                    raise
 
                 existing_hashes.add(file_hash)
                 imported_count += 1

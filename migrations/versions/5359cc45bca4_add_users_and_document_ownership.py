@@ -29,10 +29,8 @@ def upgrade() -> None:
     sa.PrimaryKeyConstraint('id'),
     sa.UniqueConstraint('email')
     )
-    op.drop_table('employees')
-    op.drop_table('departments')
     op.add_column('documents', sa.Column('owner_id', sa.String(length=36), nullable=True))
-    op.create_foreign_key(None, 'documents', 'users', ['owner_id'], ['id'])
+    op.create_foreign_key("documents_owner_id_fkey", "documents", "users", ["owner_id"], ["id"])
     # ### end Alembic commands ###
 
 
@@ -42,7 +40,7 @@ def downgrade() -> None:
     # WARNING: constraint name is None; this directive will fail as
     # rendered.  Add a name, or use a naming convention; see
     # https://alembic.sqlalchemy.org/en/latest/naming.html
-    op.drop_constraint(None, 'documents', type_='foreignkey')
+    op.drop_constraint("document_owner_id_fkey","documents",type_="foreignkey",)
     op.drop_column('documents', 'owner_id')
     op.create_table('departments',
     sa.Column('department_id', sa.INTEGER(), autoincrement=False, nullable=False),

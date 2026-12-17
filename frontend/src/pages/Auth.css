@@ -1,0 +1,123 @@
+.auth-page {
+    min-height: 100vh;
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    padding: 25px;
+    background: #f5f7fb;
+}
+
+.auth-card {
+    width: 100%;
+    max-width: 430px;
+    padding: 40px;
+    background: white;
+    border: 1px solid #e7eaf0;
+    border-radius: 16px;
+    box-shadow: 0 10px 35px rgba(25, 42, 70, 0.07);
+}
+
+.auth-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    margin-bottom: 35px;
+}
+
+.auth-logo h2 {
+    color: #17243a;
+    font-size: 23px;
+}
+
+.auth-logo-icon {
+    background: #4779e8;
+    color: white;
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-weight: bold;
+}
+
+.auth-card h1 {
+    color: #202b3c;
+    font-size: 25px;
+    text-align: center;
+}
+
+.auth-subtitle {
+    text-align: center;
+    color: #8792a4;
+    font-size: 14px;
+    margin: 10px 0 30px;
+}
+
+.auth-card form {
+    display: flex;
+    flex-direction: column;
+}
+
+.auth-card label {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: #344054;
+}
+
+.auth-card input {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid #dce2ec;
+    border-radius: 8px;
+    margin-bottom: 20px;
+    outline: none;
+}
+
+.auth-card input:focus {
+    border-color: #4779e8;
+    box-shadow: 0 0 0 3px rgba(71, 121, 232, 0.12);
+}
+
+.auth-submit {
+    background: #4779e8;
+    color: white;
+    border: none;
+    border-radius: 8px;
+    padding: 14px;
+    font-weight: 600;
+    margin-top: 5px;
+}
+
+.auth-submit:hover {
+    background: #3566d2;
+}
+
+.auth-submit:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.auth-error {
+    background: #fff0f0;
+    color: #c03939;
+    border: 1px solid #ffd1d1;
+    padding: 10px;
+    border-radius: 7px;
+    font-size: 13px;
+    margin-bottom: 15px;
+}
+
+.auth-switch {
+    text-align: center;
+    color: #8792a4;
+    font-size: 13px;
+    margin-top: 25px;
+}
+
+.auth-switch button {
+    background: none;
+    border: none;
+    color: #4779e8;
+    font-weight: 600;
+    margin-left: 6px;
+}

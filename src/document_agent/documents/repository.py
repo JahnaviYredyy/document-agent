@@ -2,9 +2,9 @@
 from datetime import datetime
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-from document_agent.database.database import create_database_engine
+from document_agent.database.database import SessionLocal
 from document_agent.database.db_models import DocumentModel
 from document_agent.models import Document
 
@@ -13,18 +13,9 @@ class DocumentRepository:
     """Handles database operations for documents."""
 
     def __init__(self, session: Session | None = None):
-       
+        # Use the request/background session when provided.
+        # Otherwise, create sessions using the shared factory.
         self.session = session
-        self.engine = None
-        self.SessionLocal = None
-
-        if self.session is None:
-            self.engine = create_database_engine()
-
-            self.SessionLocal = sessionmaker(
-                bind=self.engine,
-                expire_on_commit=False,
-            )
 
     def add(self, document: Document) -> None:
         """Insert a document into the database."""
@@ -37,9 +28,7 @@ class DocumentRepository:
             size_bytes=document.size_bytes,
             stored_path=document.stored_path,
             status=document.status,
-            imported_at=datetime.fromisoformat(
-                document.imported_at
-            ),
+            imported_at=datetime.fromisoformat(document.imported_at),
             page_count=document.page_count,
             owner_id=document.owner_id,
         )
@@ -52,36 +41,38 @@ class DocumentRepository:
                 self.session.rollback()
                 raise
         else:
-            with self.SessionLocal.begin() as session:
+            with SessionLocal.begin() as session:
                 session.add(database_document)
 
-    def get_by_id(self, document_id: str,owner_id:str | None = None,):
-        """Find a document using its ID."""
-        statement = select(DocumentModel).where(
-            DocumentModel.id == document_id
-        )
+    def get_by_id(self, document_id: str, owner_id: str):
+        """Retrieve a document belonging to the given user."""
 
-        if owner_id is not None:
-            statement = statement.where(
-                DocumentModel.owner_id == owner_id
-            )
+        statement = select(DocumentModel).where(
+            DocumentModel.id == document_id,
+            DocumentModel.owner_id == owner_id,
+        )
 
         if self.session is not None:
             return self.session.scalar(statement)
 
-        with self.SessionLocal() as session:
+        with SessionLocal() as session:
             return session.scalar(statement)
-    
-    def delete_by_id(self,document_id:str,owner_id:str | None = None)->bool:
-        """Delete a document record using its id"""
 
-        document = self.get_by_id(document_id,owner_id=owner_id,)
-
-        if document is None:
-            return False
+    def delete_by_id(self, document_id: str, owner_id: str) -> bool:
+        """Delete a document belonging to the given user."""
 
         if self.session is not None:
             try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+
+                document = self.session.scalar(statement)
+
+                if document is None:
+                    return False
+
                 self.session.delete(document)
                 self.session.commit()
                 return True
@@ -90,21 +81,18 @@ class DocumentRepository:
                 self.session.rollback()
                 raise
 
-        with self.SessionLocal.begin() as session:
-            database_document = session.get(
-                DocumentModel,
-                document_id,
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
             )
 
-            if database_document is None:
+            document = session.scalar(statement)
+
+            if document is None:
                 return False
-                
-            if(
-                owner_id is not None
-                and database_document.owner_id !=owner_id
-            ):
-                return False
-            session.delete(database_document)
+
+            session.delete(document)
 
         return True
 
@@ -118,41 +106,23 @@ class DocumentRepository:
         if self.session is not None:
             return self.session.scalar(statement)
 
-        with self.SessionLocal() as session:
+        with SessionLocal() as session:
             return session.scalar(statement)
 
-    def list_all(
-        self,
-        owner_id:str | None = None,
-    ):
-        """Retrieve all documents."""
+    def list_all(self, owner_id: str):
+        """Retrieve documents belonging to the given user."""
 
-        statement = select(DocumentModel)
-
-        if owner_id is not None:
-            statement = statement.where(
-                DocumentModel.owner_id == owner_id
-            )
-
-        statement = statement.order_by(
-            DocumentModel.imported_at.desc()
+        statement = (
+            select(DocumentModel)
+            .where(DocumentModel.owner_id == owner_id)
+            .order_by(DocumentModel.imported_at.desc())
         )
 
         if self.session is not None:
-            return list(
-                self.session.scalars(statement).all()
-            )
+            return list(self.session.scalars(statement).all())
 
-        with self.SessionLocal() as session:
-            return list(
-                session.scalars(statement).all()
-            )
-
-    def close(self) -> None:
-        """Close the repository's database engine if it owns one."""
-
-        if self.engine is not None:
-            self.engine.dispose()
+        with SessionLocal() as session:
+            return list(session.scalars(statement).all())
 
     def preview_text(
         self,
@@ -160,36 +130,92 @@ class DocumentRepository:
         preview_text: str,
         owner_id: str,
     ) -> bool:
-        """Update the saved preview text for a document"""
-        document = self.get_by_id(
-            document_id,
-            owner_id = owner_id,
-        )
-
-        if document is None:
-            return False
-
-        document.preview_text = preview_text
+        """Update preview text for the given user's document."""
 
         if self.session is not None:
             try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+
+                document = self.session.scalar(statement)
+
+                if document is None:
+                    return False
+
+                document.preview_text = preview_text
                 self.session.commit()
-                return True 
+                return True
+
             except Exception:
                 self.session.rollback()
                 raise
-            
-        with self.SessionLocal.begin() as session:
-            database_document =  session.get(
-                DocumentModel,
-                document_id,
+
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
             )
 
-            if(
-                database_document is None
-                or database_document.owner_id !=owner_id
-            ):
+            document = session.scalar(statement)
+
+            if document is None:
                 return False
-            database_document.preview_text = preview_text
+
+            document.preview_text = preview_text
+
+        return True
+
+    def update_processing_result(
+        self,
+        document_id: str,
+        owner_id: str,
+        status: str,
+        page_count: int | None,
+        preview_text: str | None,
+    ) -> bool:
+        """Save the result of background document processing."""
+
+        if status not in {"completed", "failed"}:
+            raise ValueError("Invalid processing status.")
+
+        if self.session is not None:
+            try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+
+                document = self.session.scalar(statement)
+
+                if document is None:
+                    return False
+
+                document.status = status
+                document.page_count = page_count
+                document.preview_text = preview_text
+
+                self.session.commit()
+                return True
+
+            except Exception:
+                self.session.rollback()
+                raise
+
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
+            )
+
+            document = session.scalar(statement)
+
+            if document is None:
+                return False
+
+            document.status = status
+            document.page_count = page_count
+            document.preview_text = preview_text
 
         return True

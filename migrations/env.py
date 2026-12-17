@@ -4,7 +4,7 @@ from logging.config import fileConfig
 from alembic import context
 
 from document_agent.database.database import create_database_engine
-from document_agent.database.db_models import Base
+from document_agent.database.db_models import Base,UserModel,DocumentModel
 from document_agent.database.document_chunk import DocumentChunk
 
 config = context.config
@@ -30,6 +30,7 @@ def run_migrations_offline() -> None:
             literal_binds=True,
             dialect_opts={"paramstyle": "named"},
             compare_type=True,
+            compare_server_default=True,
         )
 
         with context.begin_transaction():
@@ -50,6 +51,7 @@ def run_migrations_online() -> None:
                 connection=connection,
                 target_metadata=target_metadata,
                 compare_type=True,
+                compare_server_default=True,
             )
 
             with context.begin_transaction():

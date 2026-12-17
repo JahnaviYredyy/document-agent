@@ -3,6 +3,7 @@ import os
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine, URL
+from sqlalchemy.orm import sessionmaker, Session
 
 load_dotenv()
 
@@ -51,22 +52,27 @@ def create_database_engine() -> Engine:
 
     return engine
 
+engine = create_database_engine()
+
+SessionLocal = sessionmaker(
+    bind = engine,
+    autoflush = False,
+    autocommit = False,
+    expire_on_commit = False,
+)
+
+def get_db_session() ->Session:
+    """Creates and provides a database session"""
+    return SessionLocal()
+
 
 def test_connection() -> None:
     """Tests the PostgreSQL database connection."""
+    with engine.connect() as connection:
+        result = connection.execute(text("SELECT 1"))
 
-    engine = create_database_engine()
-
-    try:
-        with engine.connect() as connection:
-            result = connection.execute(text("SELECT 1"))
-
-            print("Database connection successful!")
-            print(f"Test query result: {result.scalar()}")
-
-    finally:
-        engine.dispose()
-
+        print("Database connection successful!")
+        print(f"Test query result: {result.scalar()}")
 
 if __name__ == "__main__":
     test_connection()

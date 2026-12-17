@@ -1,3 +1,4 @@
+#This file handles database operations for document chunks
 from uuid import uuid4 
 from sqlalchemy.orm import Session
 from sqlalchemy import select, delete 

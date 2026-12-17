@@ -11,6 +11,7 @@ class RAGService:
 
     DEFAULT_LIMIT = 5
     MAX_LIMIT = 20
+   
 
     def __init__(self, db: Session):
         self.semantic_search = SemanticSearch(db)
@@ -69,6 +70,7 @@ class RAGService:
         sources = [
             {
                 "document_id": chunk["document_id"],
+                "document_name":chunk["document_name"],
                 "page_number": chunk["page_number"],
                 "chunk_index": chunk["chunk_index"],
                 "distance": chunk["distance"],
