@@ -27,9 +27,11 @@ class DocumentImporter:
     def import_file(
         self,
         file_path: Path,
-        owner_id: str | None = None,
+        owner_id: str,
     ) -> Document:
         """Validate and store a document without performing OCR."""
+        if not owner_id:
+            raise ValueError("Owner id is required")
 
         file_path = file_path.resolve()
 
@@ -50,7 +52,7 @@ class DocumentImporter:
 
         # Check for duplicate content.
         existing_document = self.repository.get_by_sha256(
-            file_hash
+            file_hash,owner_id,
         )
 
         if existing_document is not None:
@@ -72,6 +74,7 @@ class DocumentImporter:
         stored_path = self.storage.copy_to_storage(
             file_path,
             file_hash,
+            owner_id,
         )
 
         try:
@@ -149,7 +152,10 @@ class DocumentImporter:
                 f"Unsupported file type: {file_type}"
             )
 
-    def import_folder(self, folder_path: Path) -> int:
+    def import_folder(self, folder_path: Path,owner_id: str,) -> int:
+
+        if not owner_id:
+            raise ValueError("Owner ID is required")
 
         folder_path = folder_path.resolve()
 
@@ -214,27 +220,24 @@ class DocumentImporter:
                 # Validate content.
                 if file_type in {".txt", ".md"}:
                     resolved_path.read_text(encoding="utf-8")
+                    page_count = None 
 
                 elif file_type == ".csv":
                     self.csv_reader.read(resolved_path)
+                    page_count = None 
 
                 elif file_type == ".pdf":
                     # Retain synchronous PDF processing for folder imports.
                     pdf_data = self.pdf_reader.read(resolved_path)
-
                     page_count = pdf_data["page_count"]
 
                 else:
                     page_count = None
 
-                if file_type != ".pdf":
-                    page_count = None
-
                 stored_path = self.storage.copy_to_storage(
-                    resolved_path,
-                    file_hash,
+                    resolved_path,file_hash,owner_id
                 )
-
+                
                 try:
                     document = Document.create(
                         original_name=resolved_path.name,
@@ -244,6 +247,7 @@ class DocumentImporter:
                         stored_path=str(stored_path),
                         status="completed",
                         page_count=page_count,
+                        owner_id=owner_id,
                     )
 
                     self.repository.add(document)

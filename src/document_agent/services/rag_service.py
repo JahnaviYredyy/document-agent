@@ -40,33 +40,23 @@ class RAGService:
                 f"Limit must be between 1 and {self.MAX_LIMIT}."
             )
 
-        # Retrieve Top-K relevant chunks.
-        retrieved_chunks = self.semantic_search.search(
-            question=question.strip(),
-            limit=limit,
-            document_id=document_id,
-            owner_id=owner_id,
-        )
+        question = question.strip()
 
-        # Handle empty retrieval results.
-        if not retrieved_chunks:
-            return {
-                "question": question,
-                "answer": (
-                    "I could not find relevant information "
-                    "in your uploaded documents."
-                ),
-                "total_sources": 0,
-                "sources": [],
-            }
+        def search_documents(search_query: str)-> list[dict]:
+            return self.semantic_search.search(
+                question=search_query,
+                limit=limit,
+                document_id=document_id,
+                owner_id=owner_id,
+            )
 
-        #  Generate answer using Groq.
-        answer = self.llm_service.generate_answer(
-            question=question.strip(),
-            retrieved_chunks=retrieved_chunks,
-        )
+        agent_result = self.llm_service.run_agent(
+                question=question,
+                search_documents=search_documents,
+            )
 
-        # Prepare source information.
+        retrieved_chunks = agent_result["retrieved_chunks"]
+
         sources = [
             {
                 "document_id": chunk["document_id"],
@@ -82,7 +72,7 @@ class RAGService:
         #  Return final response.
         return {
             "question": question,
-            "answer": answer,
+            "answer": agent_result["answer"],
             "total_sources": len(sources),
             "sources": sources,
         }

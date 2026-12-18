@@ -25,16 +25,21 @@ class DocumentStorage:
 
         return sha256.hexdigest()
 
-    def copy_to_storage(self,file_path: Path,file_hash: str) -> Path:
+    def copy_to_storage(self,file_path: Path,file_hash: str, owner_id:str,) -> Path:
         """Copy a file into managed storage."""
 
-        self.storage_dir.mkdir(
+        if not owner_id:
+            raise ValueError("owner id is required for file storage")
+
+        user_storage_dir = self.storage_dir/owner_id
+
+        user_storage_dir.mkdir(
             parents=True,
             exist_ok=True
         )
 
         destination = (
-            self.storage_dir /
+            user_storage_dir /
             f"{file_hash}_{file_path.name}"
         )
 

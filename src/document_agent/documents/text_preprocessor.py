@@ -1,3 +1,4 @@
+#This file cleans the text extracted from docs
 import re 
 
 class TextPreprocessor:
@@ -13,7 +14,7 @@ class TextPreprocessor:
         text = text.replace("\r", "\n")
 
         #remove null characters
-        text = text.replace("\x00", "")
+        text = text.replace("\x00", "")     #x00 represents a null character
 
         #replace tabs with space
         text = text.replace("\t", " ")
@@ -74,10 +75,10 @@ class TextChunker:
             )
             #prefer ending at a paragraph or word boundary
             if end < len(text):
-                boundary = text.rfind("\n", start, end)
+                boundary = text.rfind("\n", start + self.chunk_overlap + 1, end)
 
                 if boundary == -1 or boundary <=start:
-                    boundary = text.rfind(" ",start,end)
+                    boundary = text.rfind(" ",start + self.chunk_overlap + 1, end)
 
                 if boundary > start:
                     end = boundary

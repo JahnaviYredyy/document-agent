@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger,DateTime,Integer,String,Text,ForeignKey,func
+from sqlalchemy import BigInteger,DateTime,Integer,String,Text,ForeignKey,UniqueConstraint,func
 from sqlalchemy.orm import DeclarativeBase,Mapped,mapped_column
 
 
@@ -21,10 +21,12 @@ class DocumentModel(Base):
 
     __tablename__="documents"
 
+    __table_args__=(UniqueConstraint("owner_id","sha256",name="uq_documents_owner_sha256",),)
+
     id:Mapped[str]=mapped_column(String(40),primary_key=True,)
     original_name:Mapped[str]=mapped_column(Text,nullable=False,)
     file_type:Mapped[str]=mapped_column(String(50),nullable=False,)
-    sha256:Mapped[str]=mapped_column(String(64),unique=True,nullable=False,)
+    sha256:Mapped[str]=mapped_column(String(64),nullable=False,)
     size_bytes:Mapped[int]=mapped_column(BigInteger,nullable=False,)
     stored_path:Mapped[str]=mapped_column(Text,nullable=False,)
     status:Mapped[str]=mapped_column(String(50),nullable=False,)

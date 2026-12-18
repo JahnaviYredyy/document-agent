@@ -19,7 +19,7 @@ from fastapi import (
 
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-
+from fastapi.responses import FileResponse
 from document_agent.api.dependencies import get_db, get_current_user
 from document_agent.api.document_schemas import DocumentResponse
 from document_agent.documents.repository import DocumentRepository
@@ -72,6 +72,12 @@ class QuestionRequest(BaseModel):
 
     document_id: str | None = None
 
+class UploadFileResult(BaseModel):
+    filename:str
+    success:bool
+    document:DocumentResponse | None = None
+    error:str | None = None
+
 @router.get(
     "/",
     response_model=list[DocumentResponse],
@@ -102,6 +108,50 @@ def list_documents(
         ]
 
     return documents[:limit]
+@router.get(
+    "/{document_id}/file",
+    tags=["Documents"],
+)
+
+def get_document_file(
+    document_id:str,
+    db:Session = Depends(get_db),
+    current_user=Depends(get_current_user)
+):
+    """Serve the original PDF for preview"""
+
+    repository = DocumentRepository(session=db)
+    document=repository.get_by_id(
+        document_id,
+        owner_id=current_user.id,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found",
+        )
+    
+    if document.file_type.lower().lstrip(".")!= "pdf":
+        raise HTTPException(
+            status_code=400,
+            detail="Original file preview is currently available only for pdf documents"
+        )
+
+    file_path =Path(document.stored_path)
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Original PDF file not found",
+        )
+
+    return FileResponse(
+        path=file_path,
+        media_type="application/pdf",
+        filename=document.original_name,
+        content_disposition_type="inline",
+    )
 
 
 @router.get(
@@ -143,39 +193,27 @@ def get_document(
 
     return response_data
 
-
-
 @router.post(
     "/",
-    response_model=DocumentResponse,
-    status_code=status.HTTP_201_CREATED,
+    response_model=list[UploadFileResult],
+    status_code=status.HTTP_200_OK,
     tags=["Documents"],
 )
 def upload_document(
     background_tasks: BackgroundTasks,
-    file: UploadFile = File(...),
+    files: list[UploadFile] = File(...),
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
     """
-    Upload a document and schedule its processing in the background.
+    Upload multiple documents and schedule their processing.
+    Each file is handled independently.
     """
 
-    if not file.filename:
+    if not files:
         raise HTTPException(
             status_code=400,
-            detail="No filename provided.",
-        )
-
-    # Remove directory information from filename.
-    filename = Path(
-        file.filename.replace("\\", "/")
-    ).name
-
-    if not filename:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid filename.",
+            detail="No files provided.",
         )
 
     repository = DocumentRepository(session=db)
@@ -187,98 +225,129 @@ def upload_document(
         pdf_reader=PDFReader(),
     )
 
-    document = None
+    results = []
 
-    try:
-        with tempfile.TemporaryDirectory() as temp_dir:
+    for file in files:
 
-            temp_path = Path(temp_dir) / filename
+        filename = file.filename or "unknown"
 
-            with temp_path.open("wb") as destination:
-                shutil.copyfileobj(
-                    file.file,
-                    destination,
-                )
+        document = None
 
-            # Import document and save metadata.
-            # The importer should save it with status="processing".
-            document = importer.import_file(
-                temp_path,
-                owner_id=current_user.id,
-            )
+        try:
+            if not file.filename:
+                raise ValueError("No filename provided.")
 
-        # Schedule background processing.
-        background_tasks.add_task(
-            process_document_in_background,
-            document.id,
-            current_user.id,
-        )
+            # Remove directory information from filename.
+            filename = Path(
+                file.filename.replace("\\", "/")
+            ).name
 
-        logger.info(
-            "Document %s uploaded successfully. "
-            "Background processing scheduled.",
-            document.id,
-        )
+            if not filename:
+                raise ValueError("Invalid filename.")
 
-        # Return immediately without waiting for OCR,
-        # embeddings, chunks, or preview generation.
-        return DocumentResponse(
-            id=document.id,
-            original_name=document.original_name,
-            file_type=document.file_type,
-            size_bytes=document.size_bytes,
-            status="processing",
-            imported_at=document.imported_at,
-            page_count=None,
-            preview=None,
-        )
+            with tempfile.TemporaryDirectory() as temp_dir:
 
-    except FileExistsError as error:
-        raise HTTPException(
-            status_code=409,
-            detail=str(error),
-        ) from error
+                temp_path = Path(temp_dir) / filename
 
-    except (ValueError, UnicodeDecodeError) as error:
-        raise HTTPException(
-            status_code=400,
-            detail=str(error),
-        ) from error
+                with temp_path.open("wb") as destination:
+                    shutil.copyfileobj(
+                        file.file,
+                        destination,
+                    )
 
-    except HTTPException:
-        raise
-
-    except Exception as error:
-        logger.exception(
-            "Unexpected error while uploading document"
-        )
-
-        # Clean up only if the document was successfully imported.
-        if document is not None:
-            try:
-                db.rollback()
-
-                repository.delete_by_id(
-                    document.id,
+                # Import document and save metadata.
+                document = importer.import_file(
+                    temp_path,
                     owner_id=current_user.id,
                 )
 
-                Path(document.stored_path).unlink(
-                    missing_ok=True
+            # Schedule background processing.
+            background_tasks.add_task(
+                process_document_in_background,
+                document.id,
+                current_user.id,
+            )
+
+            logger.info(
+                "Document %s uploaded successfully.",
+                document.id,
+            )
+
+            results.append(
+                UploadFileResult(
+                    filename=filename,
+                    success=True,
+                    document=DocumentResponse(
+                        id=document.id,
+                        original_name=document.original_name,
+                        file_type=document.file_type,
+                        size_bytes=document.size_bytes,
+                        status="processing",
+                        imported_at=document.imported_at,
+                        page_count=None,
+                        preview=None,
+                    ),
                 )
+            )
 
-            except Exception:
-                logger.exception(
-                    "Unable to clean up failed document upload."
+        except FileExistsError as error:
+
+            results.append(
+                UploadFileResult(
+                    filename=filename,
+                    success=False,
+                    error=str(error),
                 )
+            )
 
-        raise HTTPException(
-            status_code=500,
-            detail="Unable to import document.",
-        ) from error
+        except (ValueError, UnicodeDecodeError) as error:
 
-    finally:
-        file.file.close()
+            results.append(
+                UploadFileResult(
+                    filename=filename,
+                    success=False,
+                    error=str(error),
+                )
+            )
+
+        except Exception as error:
+
+            logger.exception(
+                "Unexpected error while uploading %s",
+                filename,
+            )
+
+            # Clean up only the failed document.
+            if document is not None:
+                try:
+                    db.rollback()
+
+                    repository.delete_by_id(
+                        document.id,
+                        owner_id=current_user.id,
+                    )
+
+                    Path(document.stored_path).unlink(
+                        missing_ok=True
+                    )
+
+                except Exception:
+                    logger.exception(
+                        "Unable to clean up failed upload."
+                    )
+
+            results.append(
+                UploadFileResult(
+                    filename=filename,
+                    success=False,
+                    error="Unable to import document.",
+                )
+            )
+
+        finally:
+            file.file.close()
+
+    return results
 
 
 @router.post(
@@ -350,6 +419,7 @@ def ask_question(
         result = rag_service.ask_question(
             question=request.question,
             limit=request.limit,
+            document_id = request.document_id,
             owner_id=current_user.id,
         )
 
@@ -375,10 +445,11 @@ def ask_question(
 
 
 
+
 @router.delete(
     "/{document_id}",
     tags=["Documents"],
-    )
+)
 def delete_document(
     document_id: str,
     db: Session = Depends(get_db),
@@ -388,6 +459,7 @@ def delete_document(
 
     repository = DocumentRepository(session=db)
 
+    # Fetch the document belonging to the logged-in user.
     document = repository.get_by_id(
         document_id,
         owner_id=current_user.id,
@@ -397,6 +469,16 @@ def delete_document(
         raise HTTPException(
             status_code=404,
             detail=f"Document with ID '{document_id}' not found",
+        )
+
+    # Prevent deletion while background processing is running.
+    if document.status == "processing":
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Cannot delete a document while it is being processed. "
+                "Please try again later."
+            ),
         )
 
     file_path = Path(document.stored_path)

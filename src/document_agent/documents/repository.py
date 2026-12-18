@@ -13,8 +13,6 @@ class DocumentRepository:
     """Handles database operations for documents."""
 
     def __init__(self, session: Session | None = None):
-        # Use the request/background session when provided.
-        # Otherwise, create sessions using the shared factory.
         self.session = session
 
     def add(self, document: Document) -> None:
@@ -96,11 +94,12 @@ class DocumentRepository:
 
         return True
 
-    def get_by_sha256(self, file_hash: str):
+    def get_by_sha256(self, file_hash: str, owner_id:str):
         """Find a document using its SHA-256 hash."""
 
         statement = select(DocumentModel).where(
-            DocumentModel.sha256 == file_hash
+            DocumentModel.sha256 == file_hash,
+            DocumentModel.owner_id == owner_id,
         )
 
         if self.session is not None:
