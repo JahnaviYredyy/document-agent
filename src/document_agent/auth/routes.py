@@ -448,6 +448,7 @@ def ask_question(
 
 
 
+
 @router.delete(
     "/{document_id}",
     tags=["Documents"],
@@ -457,11 +458,11 @@ def delete_document(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
-    """Delete a document from the database and storage."""
+    """Delete a user's document from the database and storage."""
 
     repository = DocumentRepository(session=db)
 
-    # Fetch the document belonging to the logged-in user.
+    # 1. Fetch the document belonging to the logged-in user.
     document = repository.get_by_id(
         document_id,
         owner_id=current_user.id,
@@ -473,7 +474,7 @@ def delete_document(
             detail=f"Document with ID '{document_id}' not found",
         )
 
-    # Prevent deletion while background processing is running.
+    # 2. Prevent deletion while background processing is running.
     if document.status == "processing":
         raise HTTPException(
             status_code=409,
@@ -492,24 +493,42 @@ def delete_document(
     file_moved = False
 
     try:
-        # Temporarily rename the file.
+        # 3. Temporarily move the file before deleting the database record.
         if file_path.is_file():
+
             if temporary_path.exists():
                 raise OSError(
                     "Temporary deletion file already exists."
                 )
 
-            file_path.replace(temporary_path)
-            file_moved = True
+            try:
+                file_path.replace(temporary_path)
+                file_moved = True
 
-        # Delete the database record.
+            except FileNotFoundError:
+                # The file or its parent directory may already be missing.
+                # Continue with database deletion.
+                logger.warning(
+                    "Physical document file is missing: %s",
+                    file_path,
+                )
+
+        else:
+            logger.warning(
+                "Document file does not exist. "
+                "Continuing with database deletion: %s",
+                file_path,
+            )
+
+        # 4. Delete the database record.
         deleted = repository.delete_by_id(
             document_id,
             owner_id=current_user.id,
         )
 
         if not deleted:
-            if file_moved:
+            # Restore the file if database deletion did not happen.
+            if file_moved and temporary_path.exists():
                 temporary_path.replace(file_path)
 
             raise HTTPException(
@@ -517,13 +536,15 @@ def delete_document(
                 detail=f"Document with ID '{document_id}' not found",
             )
 
-        # Permanently delete the temporary file.
+        # 5. Permanently remove the temporarily renamed file.
         if file_moved:
             try:
-                temporary_path.unlink()
+                temporary_path.unlink(missing_ok=True)
+
             except OSError:
                 logger.exception(
-                    "Document record deleted, but temporary file cleanup failed"
+                    "Document record deleted, but physical file cleanup failed: %s",
+                    temporary_path,
                 )
 
         return {
@@ -536,16 +557,22 @@ def delete_document(
         raise
 
     except Exception as error:
-        # Restore the original file if database deletion fails.
+
+        # Restore the original file if database deletion failed.
         if file_moved and temporary_path.exists():
             try:
                 temporary_path.replace(file_path)
+
             except OSError:
                 logger.exception(
-                    "Unable to restore document file after deletion failure"
+                    "Unable to restore document file: %s",
+                    file_path,
                 )
 
-        logger.exception("Unable to delete document")
+        logger.exception(
+            "Unable to delete document '%s'",
+            document_id,
+        )
 
         raise HTTPException(
             status_code=500,

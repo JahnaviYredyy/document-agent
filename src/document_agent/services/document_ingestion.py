@@ -84,7 +84,6 @@ class DocumentIngestionService:
 
         # 5. Perform document intelligence.
         document_type = "unknown"
-        extraction_status = "failed"
         extracted_details = None
 
         try:
@@ -111,15 +110,6 @@ class DocumentIngestionService:
 
             extracted_details = validated_result.model_dump()
 
-            # Determine extraction completeness.
-            if (
-                validated_result.missing_expected_fields
-                or not validated_result.fields
-            ):
-                extraction_status = "partially_completed"
-            else:
-                extraction_status = "completed"
-
         except Exception:
             logger.exception(
                 "Document intelligence failed for document %s.",
@@ -133,7 +123,6 @@ class DocumentIngestionService:
                 document_id=document_id,
                 owner_id=owner_id,
                 document_type=document_type,
-                extraction_status=extraction_status,
                 extracted_details=extracted_details,
                 has_ocr=has_ocr,
             )

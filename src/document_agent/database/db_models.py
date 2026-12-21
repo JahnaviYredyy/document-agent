@@ -122,12 +122,6 @@ class DocumentModel(Base):
         server_default="unknown",
     )
 
-    extraction_status: Mapped[str] = mapped_column(
-        String(50),
-        nullable=False,
-        server_default="pending",
-    )
-
     extracted_details: Mapped[dict | None] = mapped_column(
         JSON,
         nullable=True,

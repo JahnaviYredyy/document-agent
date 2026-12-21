@@ -20,6 +20,7 @@ function DocumentLibrary() {
 
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState("");
     const [pdfLoading, setPdfLoading] = useState(false);
+
     const pdfUrlRef = useRef(null);
 
     function isPdf(fileType) {
@@ -76,6 +77,12 @@ function DocumentLibrary() {
                         updatedDocument.preview ?? previous.preview,
                     has_ocr:
                         updatedDocument.has_ocr ?? previous.has_ocr,
+                    extracted_details:
+                        updatedDocument.extracted_details ??
+                        previous.extracted_details,
+                    document_type:
+                        updatedDocument.document_type ??
+                        previous.document_type,
                 };
             });
 
@@ -213,6 +220,10 @@ function DocumentLibrary() {
             console.log("Complete preview document:", document);
             console.log("OCR preview value:", document.preview);
             console.log("Has OCR:", document.has_ocr);
+            console.log(
+                "Extracted details:",
+                document.extracted_details
+            );
 
             setSelectedDocument(document);
 
@@ -272,7 +283,9 @@ function DocumentLibrary() {
     }
 
     const filteredDocuments = documents.filter((doc) =>
-        doc.original_name.toLowerCase().includes(search.toLowerCase())
+        doc.original_name
+            .toLowerCase()
+            .includes(search.toLowerCase())
     );
 
     function getStatusClass(status) {
@@ -306,13 +319,16 @@ function DocumentLibrary() {
             .replace(/\b\w/g, (char) => char.toUpperCase());
     }
 
-    // Display document intelligence.
+    // Display document intelligence without extraction_status.
     function renderDocumentIntelligence(document) {
-        const extractionStatus =
-            document.extraction_status?.toLowerCase() || "pending";
-
         const details = document.extracted_details || {};
+        const extractedFields = details.fields || {};
         const missingFields = details.missing_expected_fields || [];
+
+        const hasExtractedFields =
+            Object.keys(extractedFields).length > 0;
+
+        const hasMissingFields = missingFields.length > 0;
 
         return (
             <section className="intelligence-section">
@@ -325,54 +341,86 @@ function DocumentLibrary() {
                             {formatDocumentType(document.document_type)}
                         </strong>
                     </div>
-
-                    <div className="intelligence-item">
-                        <span>Extraction Status</span>
-
-                        <span
-                            className={`document-status ${getStatusClass(
-                                extractionStatus
-                            )}`}
-                        >
-                            {formatDocumentType(extractionStatus)}
-                        </span>
-                    </div>
                 </div>
 
-                {["pending", "processing"].includes(extractionStatus) ? (
-                    <p className="intelligence-message">
-                        Document information extraction is in progress.
-                    </p>
-                ) : extractionStatus === "failed" ? (
-                    <p className="intelligence-message intelligence-error">
-                        Document information extraction failed.
-                        You may still be able to use Document Q&A if
-                        document processing completed successfully.
-                    </p>
-                ) : extractionStatus === "unsupported" ? (
-                    <p className="intelligence-message">
-                        This document type is not supported for structured
-                        information extraction.
-                    </p>
-                ) : (
-                    <div className="missing-fields">
-                        <h4>Missing Expected Fields</h4>
+                {/* Display extracted information. */}
+                <div className="extracted-fields">
+                    <h4>Extracted Information</h4>
 
-                        {missingFields.length > 0 ? (
-                            <ul>
-                                {missingFields.map((field) => (
-                                    <li key={field}>
-                                        {formatDocumentType(field)}
-                                    </li>
-                                ))}
-                            </ul>
-                        ) : (
-                            <p className="intelligence-message">
-                                No missing expected fields.
-                            </p>
-                        )}
-                    </div>
-                )}
+                    {hasExtractedFields ? (
+                        <div className="extracted-fields-list">
+                            {Object.entries(extractedFields).map(
+                                ([fieldName, fieldData]) => {
+                                    const value =
+                                        fieldData &&
+                                            typeof fieldData === "object" &&
+                                            "value" in fieldData
+                                            ? fieldData.value
+                                            : fieldData;
+
+                                    const page = fieldData?.page;
+                                    const evidence = fieldData?.evidence;
+
+                                    return (
+                                        <div
+                                            className="extracted-field"
+                                            key={fieldName}
+                                        >
+                                            <span className="extracted-field-name">
+                                                {formatDocumentType(fieldName)}
+                                            </span>
+
+                                            <strong className="extracted-field-value">
+                                                {value === null ||
+                                                    value === undefined ||
+                                                    value === ""
+                                                    ? "Not available"
+                                                    : typeof value === "object"
+                                                        ? JSON.stringify(value)
+                                                        : String(value)}
+                                            </strong>
+
+                                            {page && (
+                                                <small>
+                                                    Page: {page}
+                                                </small>
+                                            )}
+
+                                            {evidence && (
+                                                <small>
+                                                    Evidence: {evidence}
+                                                </small>
+                                            )}
+                                        </div>
+                                    );
+                                }
+                            )}
+                        </div>
+                    ) : (
+                        <p className="intelligence-message">
+                            No structured information was extracted for this document.
+                        </p>
+                    )}
+                </div>
+
+                {/* Display missing expected fields. */}
+                <div className="missing-fields">
+                    <h4>Missing Expected Fields</h4>
+
+                    {hasMissingFields ? (
+                        <ul>
+                            {missingFields.map((field) => (
+                                <li key={field}>
+                                    {formatDocumentType(field)}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : (
+                        <p className="intelligence-message">
+                            No missing expected fields.
+                        </p>
+                    )}
+                </div>
             </section>
         );
     }
@@ -564,6 +612,7 @@ function DocumentLibrary() {
                 )}
             </div>
 
+            {/* Document preview modal. */}
             {selectedDocument && (
                 <div className="preview-overlay">
                     <div className="preview-modal">
@@ -592,6 +641,7 @@ function DocumentLibrary() {
                             </button>
                         </div>
 
+                        {/* All preview content uses one scrollable area. */}
                         <div className="preview-body">
                             {selectedDocument.status?.toLowerCase() ===
                                 "processing" ? (
@@ -623,18 +673,26 @@ function DocumentLibrary() {
                                 </>
                             ) : null}
 
-                            {/* Show OCR information when OCR was performed. */}
-                            {selectedDocument.has_ocr === true &&
-                                typeof selectedDocument.preview === "string" &&
-                                selectedDocument.preview.trim() !== "" && (
-                                    <div className="ocr-extracted-section">
-                                        <h3>OCR Extracted Information</h3>
+                            {/* OCR extracted text. */}
+                            {selectedDocument.has_ocr === true && (
+                                <section className="ocr-extracted-section">
+                                    <h3>OCR Extracted Information</h3>
 
+                                    {typeof selectedDocument.preview === "string" &&
+                                        selectedDocument.preview.trim() !== "" ? (
                                         <pre>
                                             {selectedDocument.preview}
                                         </pre>
-                                    </div>
-                                )}
+                                    ) : (
+                                        <p className="intelligence-message">
+                                            OCR was performed, but no extracted
+                                            text is available in the preview.
+                                        </p>
+                                    )}
+                                </section>
+                            )}
+
+                            {/* Document intelligence. */}
                             {renderDocumentIntelligence(selectedDocument)}
                         </div>
                     </div>

@@ -54,13 +54,5 @@ class DocumentResponse(BaseModel):
 
     document_type: DocumentType = "unknown"
 
-    extraction_status: Literal[
-        "pending",
-        "processing",
-        "completed",
-        "partially_completed",
-        "failed",
-        "unsupported",
-    ] = "pending"
-
+    # Contains extracted fields and missing expected fields.
     extracted_details: ExtractionResult | None = None

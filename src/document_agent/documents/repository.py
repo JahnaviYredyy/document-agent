@@ -13,15 +13,6 @@ from document_agent.models import Document
 class DocumentRepository:
     """Handles database operations for documents."""
 
-    EXTRACTION_STATUSES = {
-        "pending",
-        "processing",
-        "completed",
-        "partially_completed",
-        "failed",
-        "unsupported",
-    }
-
     def __init__(self, session: Session | None = None):
         self.session = session
 
@@ -234,19 +225,15 @@ class DocumentRepository:
         document_id: str,
         owner_id: str,
         document_type: str,
-        extraction_status: str,
         extracted_details: dict[str, Any] | None,
         has_ocr: bool = False,
     ) -> bool:
         """
-        Save document classification, extraction results,
+        Save document classification, extracted details,
         and OCR information.
 
         Only updates a document belonging to the specified user.
         """
-
-        if extraction_status not in self.EXTRACTION_STATUSES:
-            raise ValueError("Invalid extraction status.")
 
         if not isinstance(has_ocr, bool):
             raise ValueError("has_ocr must be a boolean.")
@@ -264,7 +251,6 @@ class DocumentRepository:
                     return False
 
                 document.document_type = document_type
-                document.extraction_status = extraction_status
                 document.extracted_details = extracted_details
                 document.has_ocr = has_ocr
 
@@ -287,7 +273,6 @@ class DocumentRepository:
                 return False
 
             document.document_type = document_type
-            document.extraction_status = extraction_status
             document.extracted_details = extracted_details
             document.has_ocr = has_ocr
 
