@@ -22,12 +22,11 @@ function DocumentLibrary() {
     const [pdfLoading, setPdfLoading] = useState(false);
     const pdfUrlRef = useRef(null);
 
-    // Normalize file type so both ".pdf" and "pdf" are recognized.
     function isPdf(fileType) {
         return fileType?.toLowerCase().replace(/^\./, "") === "pdf";
     }
 
-    // Load all documents.
+    // Load all documents and refresh selected document information.
     async function loadDocuments() {
         try {
             const data = await getDocuments();
@@ -60,9 +59,29 @@ function DocumentLibrary() {
                 return data;
             });
 
+            // Keep the selected document updated after background processing.
+            setSelectedDocument((previous) => {
+                if (!previous) return previous;
+
+                const updatedDocument = data.find(
+                    (doc) => doc.id === previous.id
+                );
+
+                if (!updatedDocument) return previous;
+
+                return {
+                    ...previous,
+                    ...updatedDocument,
+                    preview:
+                        updatedDocument.preview ?? previous.preview,
+                    has_ocr:
+                        updatedDocument.has_ocr ?? previous.has_ocr,
+                };
+            });
+
             setError("");
         } catch (err) {
-            setError(err.message);
+            setError(err.message || "Unable to load documents.");
         } finally {
             setLoading(false);
         }
@@ -87,7 +106,7 @@ function DocumentLibrary() {
         return () => clearInterval(interval);
     }, [documents]);
 
-    // Clean up the PDF object URL when the component unmounts.
+    // Clean up PDF URL when component unmounts.
     useEffect(() => {
         return () => {
             if (pdfUrlRef.current) {
@@ -107,7 +126,9 @@ function DocumentLibrary() {
         const allowedExtensions = [".pdf", ".txt", ".md", ".csv"];
 
         const invalidFiles = selectedFiles.filter((file) => {
-            const extension = "." + file.name.split(".").pop().toLowerCase();
+            const extension =
+                "." + file.name.split(".").pop().toLowerCase();
+
             return !allowedExtensions.includes(extension);
         });
 
@@ -162,7 +183,7 @@ function DocumentLibrary() {
         }
     }
 
-    // Release the currently displayed PDF URL.
+    // Release currently displayed PDF URL.
     function clearPdfPreview() {
         if (pdfUrlRef.current) {
             URL.revokeObjectURL(pdfUrlRef.current);
@@ -172,14 +193,14 @@ function DocumentLibrary() {
         setPdfPreviewUrl("");
     }
 
-    // Close the preview modal.
+    // Close preview modal.
     function closePreview() {
         clearPdfPreview();
         setSelectedDocument(null);
         setPdfLoading(false);
     }
 
-    // Load document metadata and original PDF file.
+    // Load document metadata and original PDF.
     async function handlePreview(documentId) {
         clearPdfPreview();
         setSelectedDocument(null);
@@ -189,8 +210,9 @@ function DocumentLibrary() {
         try {
             const document = await getDocument(documentId);
 
-            console.log("Document details:", document);
-            console.log("Normalized PDF check:", isPdf(document.file_type));
+            console.log("Complete preview document:", document);
+            console.log("OCR preview value:", document.preview);
+            console.log("Has OCR:", document.has_ocr);
 
             setSelectedDocument(document);
 
@@ -202,10 +224,10 @@ function DocumentLibrary() {
 
                 const pdfBlob = await getDocumentFile(documentId);
 
-                console.log("PDF response type:", pdfBlob.type);
-                console.log("PDF response size:", pdfBlob.size);
-
-                if (pdfBlob.type !== "application/pdf" || pdfBlob.size === 0) {
+                if (
+                    pdfBlob.type !== "application/pdf" ||
+                    pdfBlob.size === 0
+                ) {
                     throw new Error(
                         "The server did not return a valid PDF file."
                     );
@@ -217,7 +239,7 @@ function DocumentLibrary() {
                 setPdfPreviewUrl(url);
             }
         } catch (err) {
-            console.error("PDF preview error:", err);
+            console.error("Document preview error:", err);
             setError(err.message || "Unable to load document preview.");
         } finally {
             setPdfLoading(false);
@@ -245,7 +267,7 @@ function DocumentLibrary() {
 
             setNotification("Document deleted successfully.");
         } catch (err) {
-            setError(err.message);
+            setError(err.message || "Unable to delete document.");
         }
     }
 
@@ -258,17 +280,109 @@ function DocumentLibrary() {
             case "completed":
             case "success":
                 return "status-completed";
+
             case "processing":
+            case "pending":
                 return "status-processing";
+
+            case "partially_completed":
+                return "status-partial";
+
             case "failed":
                 return "status-failed";
+
             default:
                 return "status-default";
         }
     }
 
+    function formatDocumentType(type) {
+        if (!type || type === "unknown") {
+            return "Unknown";
+        }
+
+        return type
+            .replaceAll("_", " ")
+            .replace(/\b\w/g, (char) => char.toUpperCase());
+    }
+
+    // Display document intelligence.
+    function renderDocumentIntelligence(document) {
+        const extractionStatus =
+            document.extraction_status?.toLowerCase() || "pending";
+
+        const details = document.extracted_details || {};
+        const missingFields = details.missing_expected_fields || [];
+
+        return (
+            <section className="intelligence-section">
+                <h3>Document Intelligence</h3>
+
+                <div className="intelligence-summary">
+                    <div className="intelligence-item">
+                        <span>Document Type</span>
+                        <strong>
+                            {formatDocumentType(document.document_type)}
+                        </strong>
+                    </div>
+
+                    <div className="intelligence-item">
+                        <span>Extraction Status</span>
+
+                        <span
+                            className={`document-status ${getStatusClass(
+                                extractionStatus
+                            )}`}
+                        >
+                            {formatDocumentType(extractionStatus)}
+                        </span>
+                    </div>
+                </div>
+
+                {["pending", "processing"].includes(extractionStatus) ? (
+                    <p className="intelligence-message">
+                        Document information extraction is in progress.
+                    </p>
+                ) : extractionStatus === "failed" ? (
+                    <p className="intelligence-message intelligence-error">
+                        Document information extraction failed.
+                        You may still be able to use Document Q&A if
+                        document processing completed successfully.
+                    </p>
+                ) : extractionStatus === "unsupported" ? (
+                    <p className="intelligence-message">
+                        This document type is not supported for structured
+                        information extraction.
+                    </p>
+                ) : (
+                    <div className="missing-fields">
+                        <h4>Missing Expected Fields</h4>
+
+                        {missingFields.length > 0 ? (
+                            <ul>
+                                {missingFields.map((field) => (
+                                    <li key={field}>
+                                        {formatDocumentType(field)}
+                                    </li>
+                                ))}
+                            </ul>
+                        ) : (
+                            <p className="intelligence-message">
+                                No missing expected fields.
+                            </p>
+                        )}
+                    </div>
+                )}
+            </section>
+        );
+    }
+
     if (loading) {
-        return <div className="library-message">Loading documents...</div>;
+        return (
+            <div className="library-message">
+                Loading documents...
+            </div>
+        );
     }
 
     return (
@@ -276,7 +390,9 @@ function DocumentLibrary() {
             <div className="library-heading">
                 <div>
                     <h1>My Documents</h1>
-                    <p>Upload, search, preview and manage your documents.</p>
+                    <p>
+                        Upload, search, preview and manage your documents.
+                    </p>
                 </div>
 
                 <label className="upload-button">
@@ -316,30 +432,37 @@ function DocumentLibrary() {
                 <div className="library-stat">
                     <span>Completed</span>
                     <strong>
-                        {documents.filter((doc) =>
-                            ["completed", "success"].includes(
-                                doc.status?.toLowerCase()
-                            )
-                        ).length}
+                        {
+                            documents.filter((doc) =>
+                                ["completed", "success"].includes(
+                                    doc.status?.toLowerCase()
+                                )
+                            ).length
+                        }
                     </strong>
                 </div>
 
                 <div className="library-stat">
                     <span>Processing</span>
                     <strong>
-                        {documents.filter(
-                            (doc) =>
-                                doc.status?.toLowerCase() === "processing"
-                        ).length}
+                        {
+                            documents.filter(
+                                (doc) =>
+                                    doc.status?.toLowerCase() === "processing"
+                            ).length
+                        }
                     </strong>
                 </div>
 
                 <div className="library-stat">
                     <span>Failed</span>
                     <strong>
-                        {documents.filter(
-                            (doc) => doc.status?.toLowerCase() === "failed"
-                        ).length}
+                        {
+                            documents.filter(
+                                (doc) =>
+                                    doc.status?.toLowerCase() === "failed"
+                            ).length
+                        }
                     </strong>
                 </div>
             </div>
@@ -367,9 +490,10 @@ function DocumentLibrary() {
                             <thead>
                                 <tr>
                                     <th>Document</th>
-                                    <th>Type</th>
+                                    <th>File Type</th>
+                                    <th>Document Type</th>
                                     <th>Size</th>
-                                    <th>Status</th>
+                                    <th>Ingestion Status</th>
                                     <th>Uploaded</th>
                                     <th>Actions</th>
                                 </tr>
@@ -379,24 +503,39 @@ function DocumentLibrary() {
                                 {filteredDocuments.map((doc) => (
                                     <tr key={doc.id}>
                                         <td>{doc.original_name}</td>
-                                        <td>{doc.file_type.toUpperCase()}</td>
+
+                                        <td>
+                                            {doc.file_type
+                                                ?.replace(/^\./, "")
+                                                .toUpperCase()}
+                                        </td>
+
+                                        <td>
+                                            {formatDocumentType(
+                                                doc.document_type
+                                            )}
+                                        </td>
+
                                         <td>
                                             {(doc.size_bytes / 1024).toFixed(1)} KB
                                         </td>
+
                                         <td>
                                             <span
                                                 className={`document-status ${getStatusClass(
                                                     doc.status
                                                 )}`}
                                             >
-                                                {doc.status}
+                                                {formatDocumentType(doc.status)}
                                             </span>
                                         </td>
+
                                         <td>
                                             {new Date(
                                                 doc.imported_at
                                             ).toLocaleDateString()}
                                         </td>
+
                                         <td>
                                             <div className="document-actions">
                                                 <button
@@ -430,14 +569,18 @@ function DocumentLibrary() {
                     <div className="preview-modal">
                         <div className="preview-header">
                             <div>
-                                <h2>{selectedDocument.original_name}</h2>
+                                <h2>
+                                    {selectedDocument.original_name}
+                                </h2>
 
                                 <span
                                     className={`document-status ${getStatusClass(
                                         selectedDocument.status
                                     )}`}
                                 >
-                                    {selectedDocument.status}
+                                    {formatDocumentType(
+                                        selectedDocument.status
+                                    )}
                                 </span>
                             </div>
 
@@ -467,36 +610,32 @@ function DocumentLibrary() {
                                     {pdfLoading ? (
                                         <p>Loading original PDF...</p>
                                     ) : pdfPreviewUrl ? (
-                                        <>
-                                            <iframe
-                                                className="pdf-preview-frame"
-                                                src={pdfPreviewUrl}
-                                                title="Original PDF Preview"
-                                            />
-
-                                            <details className="ocr-preview">
-                                                <summary>
-                                                    View extracted OCR text
-                                                </summary>
-
-                                                <pre>
-                                                    {selectedDocument.preview ||
-                                                        "OCR text is not available."}
-                                                </pre>
-                                            </details>
-                                        </>
+                                        <iframe
+                                            className="pdf-preview-frame"
+                                            src={pdfPreviewUrl}
+                                            title="Original PDF Preview"
+                                        />
                                     ) : (
                                         <p>
                                             Unable to display the original PDF.
                                         </p>
                                     )}
                                 </>
-                            ) : (
-                                <pre>
-                                    {selectedDocument.preview ||
-                                        "Preview is not available."}
-                                </pre>
-                            )}
+                            ) : null}
+
+                            {/* Show OCR information when OCR was performed. */}
+                            {selectedDocument.has_ocr === true &&
+                                typeof selectedDocument.preview === "string" &&
+                                selectedDocument.preview.trim() !== "" && (
+                                    <div className="ocr-extracted-section">
+                                        <h3>OCR Extracted Information</h3>
+
+                                        <pre>
+                                            {selectedDocument.preview}
+                                        </pre>
+                                    </div>
+                                )}
+                            {renderDocumentIntelligence(selectedDocument)}
                         </div>
                     </div>
                 </div>

@@ -3,6 +3,8 @@
     padding: 10px;
 }
 
+/* Library Heading */
+
 .library-heading {
     display: flex;
     justify-content: space-between;
@@ -37,6 +39,8 @@
     background: #2446b8;
 }
 
+/* Error and Notification Messages */
+
 .library-error {
     display: flex;
     justify-content: space-between;
@@ -55,6 +59,29 @@
     font-size: 22px;
     cursor: pointer;
 }
+
+.library-notification {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    margin-bottom: 18px;
+    border-radius: 8px;
+    background: #e6f7ed;
+    color: #21834a;
+    font-size: 13px;
+}
+
+.library-notification button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    font-size: 20px;
+}
+
+/* Library Statistics */
 
 .library-stats {
     display: grid;
@@ -81,6 +108,8 @@
     font-size: 26px;
     color: #202b3c;
 }
+
+/* Library Content */
 
 .library-content {
     background: white;
@@ -115,6 +144,8 @@
     border-color: #3157d5;
 }
 
+/* Document Table */
+
 .document-table-wrapper {
     width: 100%;
     overflow-x: auto;
@@ -147,6 +178,8 @@
     background: #fafbfe;
 }
 
+/* Document Status Badges */
+
 .document-status {
     display: inline-block;
     padding: 5px 10px;
@@ -171,10 +204,17 @@
     color: #c53030;
 }
 
+.status-partial {
+    background: #fff0dc;
+    color: #a65b00;
+}
+
 .status-default {
     background: #edf0f5;
     color: #596579;
 }
+
+/* Document Actions */
 
 .document-actions {
     display: flex;
@@ -203,6 +243,8 @@
     background: #fff0f0;
 }
 
+/* Empty and Loading Messages */
+
 .library-empty,
 .library-message {
     padding: 50px 20px;
@@ -214,6 +256,10 @@
     color: #39465a;
     margin-bottom: 8px;
 }
+
+/* =================================
+   PREVIEW MODAL
+================================= */
 
 .preview-overlay {
     position: fixed;
@@ -228,9 +274,10 @@
 
 .preview-modal {
     background: white;
-    width: 750px;
+    width: 850px;
     max-width: 100%;
-    max-height: 85vh;
+    max-height: 90vh;
+    min-height: 0;
     border-radius: 12px;
     overflow: hidden;
     display: flex;
@@ -244,6 +291,7 @@
     padding: 20px;
     border-bottom: 1px solid #edf0f5;
     gap: 15px;
+    flex-shrink: 0;
 }
 
 .preview-header h2 {
@@ -260,7 +308,11 @@
     color: #718096;
 }
 
+/* Preview Body */
+
 .preview-body {
+    flex: 1;
+    min-height: 0;
     padding: 20px;
     overflow-y: auto;
     color: #39465a;
@@ -274,9 +326,160 @@
     font-size: 13px;
 }
 
+/* =================================
+   ORIGINAL PDF PREVIEW
+================================= */
+
+.pdf-preview-frame {
+    width: 100%;
+    height: 75vh;
+    border: none;
+    background: #f5f5f5;
+}
+
+/* =================================
+   OCR EXTRACTED INFORMATION
+================================= */
+
+.ocr-extracted-section {
+    display: block;
+    width: 100%;
+    margin-top: 20px;
+    padding: 18px;
+    background: #fafbfe;
+    border: 1px solid #dce3ed;
+    border-radius: 9px;
+    box-sizing: border-box;
+}
+
+.ocr-extracted-section h3 {
+    display: block;
+    margin: 0 0 14px;
+    color: #202b3c;
+    font-size: 17px;
+}
+
+.ocr-extracted-section pre {
+    display: block;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 400px;
+    overflow-y: auto;
+    margin: 0;
+    color: #39465a;
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+/* =================================
+   DOCUMENT INTELLIGENCE
+================================= */
+
+.intelligence-section {
+    flex-shrink: 0;
+    max-height: 350px;
+    padding: 20px;
+    border-top: 1px solid #edf0f5;
+    background: #fafbfe;
+    overflow-y: auto;
+}
+
+.intelligence-section h3 {
+    font-size: 19px;
+    color: #202b3c;
+    margin-bottom: 18px;
+}
+
+.intelligence-section h4 {
+    font-size: 15px;
+    color: #202b3c;
+    margin-bottom: 14px;
+}
+
+/* Intelligence Summary */
+
+.intelligence-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+.intelligence-item {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 15px;
+    background: white;
+    border: 1px solid #e8edf5;
+    border-radius: 8px;
+}
+
+.intelligence-item>span:first-child {
+    color: #718096;
+    font-size: 12px;
+}
+
+.intelligence-item strong {
+    color: #202b3c;
+    font-size: 14px;
+}
+
+/* Intelligence Messages */
+
+.intelligence-message {
+    padding: 14px;
+    border-radius: 8px;
+    background: #f0f3ff;
+    color: #3157d5;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.intelligence-error {
+    background: #fff0f0;
+    color: #c53030;
+}
+
+/* Missing Expected Fields */
+
+.missing-fields {
+    margin-top: 20px;
+    padding: 15px;
+    border: 1px solid #f0dfbd;
+    border-radius: 8px;
+    background: #fffaf0;
+}
+
+.missing-fields h4 {
+    margin: 0 0 12px;
+    color: #8a5a13;
+    font-size: 14px;
+}
+
+.missing-fields ul {
+    margin: 0;
+    padding-left: 20px;
+    color: #79551d;
+}
+
+.missing-fields li {
+    margin-bottom: 7px;
+    font-size: 12px;
+}
+
+/* =================================
+   RESPONSIVE LAYOUT
+================================= */
+
 @media (max-width: 900px) {
     .library-stats {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .preview-modal {
+        width: 95%;
     }
 }
 
@@ -286,6 +489,10 @@
     .library-toolbar {
         align-items: stretch;
         flex-direction: column;
+    }
+
+    .upload-button {
+        text-align: center;
     }
 
     .library-toolbar input {
@@ -304,50 +511,37 @@
     .library-content {
         padding: 14px;
     }
-}
 
-.library-notification {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
-    margin-bottom: 18px;
-    border-radius: 8px;
-    background: #e6f7ed;
-    color: #21834a;
-    font-size: 13px;
-}
+    .preview-overlay {
+        padding: 8px;
+    }
 
-.library-notification button {
-    border: none;
-    background: transparent;
-    color: inherit;
-    cursor: pointer;
-    font-size: 20px;
-}
+    .preview-modal {
+        max-height: 95vh;
+    }
 
-.pdf-preview-frame {
-    width: 100%;
-    height: 75vh;
-    border: none;
-    background: #f5f5f5;
-}
+    .preview-body {
+        padding: 14px;
+    }
 
-.ocr-preview {
-    margin-top: 16px;
-    padding: 12px;
-}
+    .intelligence-section {
+        max-height: 300px;
+        padding: 14px;
+    }
 
-.ocr-preview summary {
-    cursor: pointer;
-    font-weight: 600;
-    margin-bottom: 10px;
-}
+    .intelligence-summary {
+        grid-template-columns: 1fr;
+    }
 
-.ocr-preview pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    max-height: 300px;
-    overflow-y: auto;
+    .pdf-preview-frame {
+        height: 55vh;
+    }
+
+    .ocr-extracted-section {
+        padding: 14px;
+    }
+
+    .ocr-extracted-section pre {
+        max-height: 300px;
+    }
 }

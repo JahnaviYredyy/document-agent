@@ -1,4 +1,6 @@
-#This file is responsible to extract text from pdf 
+
+# This file is responsible for extracting text from PDF files.
+
 from pathlib import Path
 from pypdf import PdfReader
 
@@ -41,8 +43,6 @@ class PDFReader:
         if not ocr_text:
             return pdf_text
 
-        # Avoid adding OCR text if the complete OCR result
-        # is already present in the PDF text.
         normalize = lambda value: " ".join(value.lower().split())
 
         if normalize(ocr_text) in normalize(pdf_text):
@@ -112,7 +112,7 @@ class PDFReader:
 
                     ocr_results.append(ocr_result)
 
-            # Use full-page OCR if no image regions were detected and no selectable text exists.
+            # Full-page OCR fallback.
             elif not has_text:
 
                 ocr_result = self.ocr_processor.process_page(
@@ -128,7 +128,7 @@ class PDFReader:
 
                 selected_dpi = ocr_result["dpi"]
 
-            #Combine OCR text from all image regions.
+            # Combine OCR text from all image regions.
             ocr_text = "\n".join(ocr_texts)
 
             extracted_text = self.merge_text(
@@ -148,7 +148,6 @@ class PDFReader:
                     sum(confidences) / len(confidences)
                 )
 
-                # Report the PSM from the highest-confidence region.
                 best_result = max(
                     ocr_results,
                     key=lambda result: result["confidence"]
@@ -156,7 +155,6 @@ class PDFReader:
 
                 selected_psm = best_result["psm"]
 
-                # Full-page fallback may have selected a different DPI.
                 if not image_regions:
                     selected_dpi = ocr_results[0]["dpi"]
 
@@ -169,7 +167,6 @@ class PDFReader:
 
             has_text = bool(extracted_text)
 
-            # Store page information.
             pages.append({
                 "page_number": page_number,
                 "text": extracted_text,
@@ -185,8 +182,15 @@ class PDFReader:
             if not has_text:
                 empty_pages.append(page_number)
 
+        # Check whether OCR actually produced text on any page.
+        has_ocr = any(
+            page["text_source"] in ("ocr", "pdf+ocr")
+            for page in pages
+        )
+
         return {
             "page_count": len(reader.pages),
             "pages": pages,
-            "empty_pages": empty_pages
+            "empty_pages": empty_pages,
+            "has_ocr": has_ocr
         }

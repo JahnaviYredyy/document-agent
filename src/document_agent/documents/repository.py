@@ -1,5 +1,6 @@
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,6 +12,15 @@ from document_agent.models import Document
 
 class DocumentRepository:
     """Handles database operations for documents."""
+
+    EXTRACTION_STATUSES = {
+        "pending",
+        "processing",
+        "completed",
+        "partially_completed",
+        "failed",
+        "unsupported",
+    }
 
     def __init__(self, session: Session | None = None):
         self.session = session
@@ -94,7 +104,7 @@ class DocumentRepository:
 
         return True
 
-    def get_by_sha256(self, file_hash: str, owner_id:str):
+    def get_by_sha256(self, file_hash: str, owner_id: str):
         """Find a document using its SHA-256 hash."""
 
         statement = select(DocumentModel).where(
@@ -216,5 +226,69 @@ class DocumentRepository:
             document.status = status
             document.page_count = page_count
             document.preview_text = preview_text
+
+        return True
+
+    def update_document_intelligence(
+        self,
+        document_id: str,
+        owner_id: str,
+        document_type: str,
+        extraction_status: str,
+        extracted_details: dict[str, Any] | None,
+        has_ocr: bool = False,
+    ) -> bool:
+        """
+        Save document classification, extraction results,
+        and OCR information.
+
+        Only updates a document belonging to the specified user.
+        """
+
+        if extraction_status not in self.EXTRACTION_STATUSES:
+            raise ValueError("Invalid extraction status.")
+
+        if not isinstance(has_ocr, bool):
+            raise ValueError("has_ocr must be a boolean.")
+
+        if self.session is not None:
+            try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+
+                document = self.session.scalar(statement)
+
+                if document is None:
+                    return False
+
+                document.document_type = document_type
+                document.extraction_status = extraction_status
+                document.extracted_details = extracted_details
+                document.has_ocr = has_ocr
+
+                self.session.commit()
+                return True
+
+            except Exception:
+                self.session.rollback()
+                raise
+
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
+            )
+
+            document = session.scalar(statement)
+
+            if document is None:
+                return False
+
+            document.document_type = document_type
+            document.extraction_status = extraction_status
+            document.extracted_details = extracted_details
+            document.has_ocr = has_ocr
 
         return True

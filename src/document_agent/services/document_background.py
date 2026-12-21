@@ -164,6 +164,7 @@ def process_document_in_background(
 
         ingestion_service.process_document(
             document_id=document_id,
+            owner_id=owner_id,
             pages=pages,
         )
 
@@ -213,7 +214,19 @@ def process_document_in_background(
                 page_count=None,
                 preview_text=None,
             )
+
+            # Reset OCR information after processing failure.
+            document = repository.get_by_id(
+                document_id=document_id,
+                owner_id=owner_id,
+            )
+
+            if document is not None:
+                document.has_ocr = False
+                db.commit()
+
         except Exception:
+            db.rollback()
             logger.exception(
                 "Could not update failed status for document %s.",
                 document_id,

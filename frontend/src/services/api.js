@@ -1,6 +1,10 @@
 
 const API_BASE_URL = "http://127.0.0.1:8000";
 
+// ========================================
+// USER AUTHENTICATION
+// ========================================
+
 // Register a new user
 export async function registerUser(email, password) {
     const response = await fetch(`${API_BASE_URL}/auth/register`, {
@@ -14,7 +18,7 @@ export async function registerUser(email, password) {
         }),
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
         throw new Error(
@@ -31,7 +35,6 @@ export async function registerUser(email, password) {
 export async function loginUser(email, password) {
     const formData = new URLSearchParams();
 
-    // OAuth2PasswordRequestForm expects username, not email.
     formData.append("username", email);
     formData.append("password", password);
 
@@ -43,7 +46,7 @@ export async function loginUser(email, password) {
         body: formData,
     });
 
-    const data = await response.json();
+    const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
         throw new Error(
@@ -53,7 +56,10 @@ export async function loginUser(email, password) {
         );
     }
 
-    // Save the JWT token for authenticated API requests.
+    if (!data.access_token) {
+        throw new Error("Login succeeded but no access token was returned.");
+    }
+
     localStorage.setItem("access_token", data.access_token);
     localStorage.setItem("user_email", data.email);
     localStorage.setItem("user_id", data.user_id);
@@ -61,7 +67,7 @@ export async function loginUser(email, password) {
     return data;
 }
 
-// Get the JWT token
+// Get JWT token
 export function getAccessToken() {
     return localStorage.getItem("access_token");
 }
@@ -73,20 +79,9 @@ export function logoutUser() {
     localStorage.removeItem("user_id");
 }
 
-// Common function for authenticated API requests
-export async function authenticatedFetch(endpoint, options = {}) {
-    const token = getAccessToken();
-
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        ...options,
-        headers: {
-            ...options.headers,
-            Authorization: `Bearer ${token}`,
-        },
-    });
-
-    return response;
-}
+// ========================================
+// COMMON API FUNCTIONS
+// ========================================
 
 // Handle API responses and errors
 async function handleApiResponse(response) {
@@ -113,6 +108,42 @@ async function handleApiResponse(response) {
     return data;
 }
 
+// Common function for authenticated API requests
+export async function authenticatedFetch(endpoint, options = {}) {
+    const token = getAccessToken();
+
+    // Prevent requests without a JWT token.
+    if (!token) {
+        throw new Error(
+            "Your session has expired or you are not logged in. Please log in again."
+        );
+    }
+
+    const headers = new Headers(options.headers || {});
+
+    headers.set("Authorization", `Bearer ${token}`);
+
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        ...options,
+        headers,
+    });
+
+    // Handle invalid or expired JWT tokens.
+    if (response.status === 401) {
+        logoutUser();
+
+        throw new Error(
+            "Your session has expired or your authentication token is invalid. Please log in again."
+        );
+    }
+
+    return response;
+}
+
+// ========================================
+// DOCUMENT OPERATIONS
+// ========================================
+
 // Fetch all documents belonging to the logged-in user.
 export async function getDocuments() {
     const response = await authenticatedFetch("/documents/");
@@ -124,7 +155,6 @@ export async function getDocuments() {
 export async function uploadDocuments(files) {
     const formData = new FormData();
 
-    // IMPORTANT: Use "files" to match the FastAPI endpoint.
     files.forEach((file) => {
         formData.append("files", file);
     });
@@ -158,7 +188,10 @@ export async function deleteDocument(documentId) {
     return handleApiResponse(response);
 }
 
-// Ask a question about uploaded documents.
+// ========================================
+// DOCUMENT QUESTION ANSWERING
+// ========================================
+
 export async function askDocumentQuestion(question, limit = 5) {
     const response = await authenticatedFetch("/documents/ask", {
         method: "POST",
@@ -166,13 +199,18 @@ export async function askDocumentQuestion(question, limit = 5) {
             "Content-Type": "application/json",
         },
         body: JSON.stringify({
-            question: question,
-            limit: limit,
+            question,
+            limit,
         }),
     });
 
     return handleApiResponse(response);
 }
+
+// ========================================
+// ORIGINAL DOCUMENT FILE
+// ========================================
+
 export async function getDocumentFile(documentId) {
     const response = await authenticatedFetch(
         `/documents/${documentId}/file`
@@ -182,7 +220,7 @@ export async function getDocumentFile(documentId) {
         const data = await response.json().catch(() => ({}));
         const detail = data.detail;
 
-        let message = "Unable to load PDF preview.";
+        let message = "Unable to load document preview.";
 
         if (typeof detail === "string") {
             message = detail;

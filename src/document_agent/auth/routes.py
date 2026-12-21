@@ -286,6 +286,8 @@ def upload_document(
                         imported_at=document.imported_at,
                         page_count=None,
                         preview=None,
+                        has_ocr=False,
+
                     ),
                 )
             )
