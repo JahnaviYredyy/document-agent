@@ -6,32 +6,40 @@ from pypdf import PdfReader
 
 from document_agent.documents.ocr_processor import OCRProcessor
 from document_agent.documents.pdf_image_extractor import PDFImageExtractor
+from document_agent.documents.ocr_config_selector import OCRConfigSelector
 
 
 class PDFReader:
+    """Extracts selectable PDF text and performs OCR on images."""
 
     def __init__(
         self,
         language: str = "eng",
         dpi: int = 300,
         oem: int = 1,
-        psm: int = 3
+        psm: int = 3,
+        engine: str = "tesseract",
     ):
         self.language = language
         self.dpi = dpi
         self.oem = oem
         self.psm = psm
+        self.engine = engine.lower().strip()
+
+        self.config_selector = OCRConfigSelector()
 
         self.ocr_processor = OCRProcessor(
             language=language,
             dpi=dpi,
             oem=oem,
-            psm=psm
+            psm=psm,
+            engine=self.engine,
         )
 
         self.image_extractor = PDFImageExtractor()
 
     def get_ocr_config(self) -> dict:
+        """Return the selected OCR configuration."""
         return self.ocr_processor.get_ocr_config()
 
     def merge_text(self, pdf_text: str, ocr_text: str) -> str:
@@ -69,7 +77,6 @@ class PDFReader:
             pdf_text = (page.extract_text() or "").strip()
 
             extracted_text = pdf_text
-
             has_text = bool(pdf_text)
 
             text_source = "pdf" if has_text else None
@@ -77,17 +84,16 @@ class PDFReader:
             average_confidence = None
             selected_psm = None
             selected_dpi = None
+            selected_engine = None
 
             # Select DPI for rendering image regions.
-            selected_dpi = self.ocr_processor.config_selector.select_dpi(
-                page
-            )
+            selected_dpi = self.config_selector.select_dpi(page)
 
             # Identify and extract image regions.
             image_regions = self.image_extractor.extract_images(
                 file_path,
                 page_number,
-                dpi=selected_dpi
+                dpi=selected_dpi,
             )
 
             image_count = len(image_regions)
@@ -103,60 +109,63 @@ class PDFReader:
 
                     image = region["image"]
 
-                    ocr_result = self.ocr_processor.process_image(
-                        image
-                    )
+                    ocr_result = self.ocr_processor.process_image(image)
 
-                    if ocr_result["text"]:
+                    if ocr_result.get("text"):
                         ocr_texts.append(ocr_result["text"])
 
                     ocr_results.append(ocr_result)
 
-            # Full-page OCR fallback.
+            # Full-page OCR fallback for scanned pages.
             elif not has_text:
 
                 ocr_result = self.ocr_processor.process_page(
                     file_path,
                     page_number,
-                    page
+                    page,
                 )
 
-                if ocr_result["text"]:
+                if ocr_result.get("text"):
                     ocr_texts.append(ocr_result["text"])
 
                 ocr_results.append(ocr_result)
 
-                selected_dpi = ocr_result["dpi"]
+                selected_dpi = ocr_result.get("dpi")
 
             # Combine OCR text from all image regions.
             ocr_text = "\n".join(ocr_texts)
 
             extracted_text = self.merge_text(
                 pdf_text,
-                ocr_text
+                ocr_text,
             )
 
             # Calculate OCR metadata.
             if ocr_results:
 
                 confidences = [
-                    result["confidence"]
+                    float(result["confidence"])
                     for result in ocr_results
+                    if result.get("confidence") is not None
                 ]
 
-                average_confidence = (
-                    sum(confidences) / len(confidences)
-                )
+                if confidences:
+                    average_confidence = (
+                        sum(confidences) / len(confidences)
+                    )
 
                 best_result = max(
                     ocr_results,
-                    key=lambda result: result["confidence"]
+                    key=lambda result: float(
+                        result.get("confidence") or 0
+                    ),
                 )
 
-                selected_psm = best_result["psm"]
+                selected_psm = best_result.get("psm")
+                selected_engine = best_result.get("engine", self.engine)
 
                 if not image_regions:
-                    selected_dpi = ocr_results[0]["dpi"]
+                    selected_dpi = ocr_results[0].get("dpi")
 
             # Determine the text source.
             if ocr_text:
@@ -175,8 +184,9 @@ class PDFReader:
                 "has_images": has_images,
                 "image_count": image_count,
                 "ocr_confidence": average_confidence,
+                "ocr_engine": selected_engine,
                 "selected_psm": selected_psm,
-                "selected_dpi": selected_dpi
+                "selected_dpi": selected_dpi,
             })
 
             if not has_text:
@@ -192,5 +202,5 @@ class PDFReader:
             "page_count": len(reader.pages),
             "pages": pages,
             "empty_pages": empty_pages,
-            "has_ocr": has_ocr
+            "has_ocr": has_ocr,
         }

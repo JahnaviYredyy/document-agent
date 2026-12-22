@@ -46,14 +46,10 @@ def generate_preview_text(
             preview_parts.append(f"PAGE {page_number}\n")
 
             if page_text.strip():
-                preview_parts.append(
-                    page_text[:MAX_PREVIEW_CHARS]
-                )
+                preview_parts.append(page_text[:MAX_PREVIEW_CHARS])
 
                 if len(page_text) > MAX_PREVIEW_CHARS:
-                    preview_parts.append(
-                        "\n[Page preview truncated]"
-                    )
+                    preview_parts.append("\n[Page preview truncated]")
             else:
                 preview_parts.append(
                     "No readable text was extracted from this page."
@@ -99,14 +95,10 @@ def generate_preview_text(
             preview_lines.append(" | ".join(values))
 
         if len(rows) > MAX_CSV_ROWS:
-            preview_lines.append(
-                "[Additional rows not shown]"
-            )
+            preview_lines.append("[Additional rows not shown]")
 
         if len(rows[0]) > MAX_CSV_COLUMNS:
-            preview_lines.append(
-                "[Additional columns are not shown]"
-            )
+            preview_lines.append("[Additional columns are not shown]")
 
         return "\n".join(preview_lines)
 
@@ -116,10 +108,15 @@ def generate_preview_text(
 def process_document_in_background(
     document_id: str,
     owner_id: str,
+    ocr_engine: str = "tesseract",
+    ocr_language: str = "eng",
+    show_confidence: bool = True,
 ):
     """
     Extract document text, generate embeddings,
     save chunks, generate preview and update status.
+
+    OCR settings are used when processing PDF documents.
     """
 
     db = SessionLocal()
@@ -141,7 +138,21 @@ def process_document_in_background(
 
         file_path = Path(document.stored_path)
 
-        pdf_reader = PDFReader()
+        # Initialize OCR only for PDF documents.
+        pdf_reader = None
+        pdf_data = None
+
+        if file_path.suffix.lower() == ".pdf":
+            pdf_reader = PDFReader(
+                language=ocr_language,
+                engine=ocr_engine,
+            )
+
+            logger.info(
+                "Processing PDF %s using OCR engine: %s",
+                document_id,
+                ocr_engine,
+            )
 
         importer = DocumentImporter(
             storage=DocumentStorage(Path("data/storage")),
@@ -153,11 +164,54 @@ def process_document_in_background(
         # Extract document content.
         if file_path.suffix.lower() == ".pdf":
             pdf_data = pdf_reader.read(file_path)
+
             pages = pdf_data["pages"]
             page_count = pdf_data["page_count"]
+
         else:
             pages = importer.extract_pages(file_path)
             page_count = None
+
+        has_readable_text = any(
+            (page.get("text") or "").strip()
+            for page in pages
+        )
+
+        if not has_readable_text:
+            raise ValueError(
+                "No readable text available for execution"
+            )
+
+        # Collect OCR metadata from processed PDF pages.
+        ocr_pages = [
+            page for page in pages
+            if page.get("ocr_engine")
+        ]
+
+        selected_engine = (
+            ocr_pages[0].get("ocr_engine")
+            if ocr_pages
+            else None
+        )
+
+        confidence_values = [
+            float(page["ocr_confidence"])
+            for page in ocr_pages
+            if page.get("ocr_confidence") is not None
+        ]
+
+        average_confidence = (
+            sum(confidence_values) / len(confidence_values)
+            if confidence_values
+            else None
+        )
+
+        logger.info(
+            "OCR results for document %s: engine=%s, confidence=%s",
+            document_id,
+            selected_engine,
+            average_confidence,
+        )
 
         # Generate embeddings and save chunks.
         ingestion_service = DocumentIngestionService(db=db)
@@ -175,18 +229,22 @@ def process_document_in_background(
             pages=pages,
         )
 
-        # Mark document as completed.
+        # Save processing results and OCR metadata.
         repository.update_processing_result(
             document_id=document_id,
             owner_id=owner_id,
             status="completed",
             page_count=page_count,
             preview_text=preview_text,
+            ocr_engine=selected_engine,
+            ocr_confidence=average_confidence,
+            show_ocr_confidence=show_confidence,
         )
 
         logger.info(
-            "Document %s processed successfully.",
+            "Document %s processed successfully using %s.",
             document_id,
+            selected_engine or "no OCR",
         )
 
     except Exception:
@@ -198,7 +256,9 @@ def process_document_in_background(
         # Remove partially saved chunks.
         try:
             chunk_repository = DocumentChunkRepository(db=db)
+
             chunk_repository.delete_by_document_id(document_id)
+
         except Exception:
             logger.exception(
                 "Could not clean up chunks for document %s.",
@@ -215,7 +275,6 @@ def process_document_in_background(
                 preview_text=None,
             )
 
-            # Reset OCR information after processing failure.
             document = repository.get_by_id(
                 document_id=document_id,
                 owner_id=owner_id,
@@ -227,6 +286,7 @@ def process_document_in_background(
 
         except Exception:
             db.rollback()
+
             logger.exception(
                 "Could not update failed status for document %s.",
                 document_id,

@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from typing import Optional
 
 from document_agent.models import Document
 from document_agent.documents.storage import DocumentStorage
@@ -17,7 +18,7 @@ class DocumentImporter:
         storage: DocumentStorage,
         repository: DocumentRepository,
         csv_reader: CSVReader,
-        pdf_reader: PDFReader,
+        pdf_reader: Optional[PDFReader] = None,
     ):
         self.storage = storage
         self.repository = repository
@@ -30,6 +31,7 @@ class DocumentImporter:
         owner_id: str,
     ) -> Document:
         """Validate and store a document without performing OCR."""
+
         if not owner_id:
             raise ValueError("Owner id is required")
 
@@ -50,9 +52,10 @@ class DocumentImporter:
         # Calculate the document hash.
         file_hash = self.storage.calculate_hash(file_path)
 
-        # Check for duplicate content.
+        # Check for duplicate content belonging to this user.
         existing_document = self.repository.get_by_sha256(
-            file_hash,owner_id,
+            file_hash,
+            owner_id,
         )
 
         if existing_document is not None:
@@ -67,8 +70,8 @@ class DocumentImporter:
         elif file_type == ".csv":
             self.csv_reader.read(file_path)
 
-        # PDF extraction is intentionally postponed.
-        # It will happen inside the background task.
+        # PDF extraction is intentionally postponed
+        # until background processing.
 
         # Copy the original file to managed storage.
         stored_path = self.storage.copy_to_storage(
@@ -143,6 +146,11 @@ class DocumentImporter:
 
         elif file_type == ".pdf":
 
+            if self.pdf_reader is None:
+                raise ValueError(
+                    "PDFReader is required to extract PDF pages."
+                )
+
             pdf_data = self.pdf_reader.read(file_path)
 
             return pdf_data["pages"]
@@ -152,7 +160,12 @@ class DocumentImporter:
                 f"Unsupported file type: {file_type}"
             )
 
-    def import_folder(self, folder_path: Path,owner_id: str,) -> int:
+    def import_folder(
+        self,
+        folder_path: Path,
+        owner_id: str,
+    ) -> int:
+        """Import supported documents from a folder."""
 
         if not owner_id:
             raise ValueError("Owner ID is required")
@@ -220,13 +233,19 @@ class DocumentImporter:
                 # Validate content.
                 if file_type in {".txt", ".md"}:
                     resolved_path.read_text(encoding="utf-8")
-                    page_count = None 
+                    page_count = None
 
                 elif file_type == ".csv":
                     self.csv_reader.read(resolved_path)
-                    page_count = None 
+                    page_count = None
 
                 elif file_type == ".pdf":
+
+                    if self.pdf_reader is None:
+                        raise ValueError(
+                            "PDFReader is required for folder PDF imports."
+                        )
+
                     # Retain synchronous PDF processing for folder imports.
                     pdf_data = self.pdf_reader.read(resolved_path)
                     page_count = pdf_data["page_count"]
@@ -235,9 +254,11 @@ class DocumentImporter:
                     page_count = None
 
                 stored_path = self.storage.copy_to_storage(
-                    resolved_path,file_hash,owner_id
+                    resolved_path,
+                    file_hash,
+                    owner_id,
                 )
-                
+
                 try:
                     document = Document.create(
                         original_name=resolved_path.name,

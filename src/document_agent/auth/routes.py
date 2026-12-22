@@ -15,6 +15,7 @@ from fastapi import (
     Query,
     UploadFile,
     status,
+    Form,
 )
 
 from pydantic import BaseModel, Field
@@ -193,6 +194,7 @@ def get_document(
 
     return response_data
 
+
 @router.post(
     "/",
     response_model=list[UploadFileResult],
@@ -202,6 +204,12 @@ def get_document(
 def upload_document(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
+
+    # OCR configuration received from frontend.
+    ocr_engine: str = Form("tesseract"),
+    ocr_language: str = Form("eng"),
+    show_confidence: bool = Form(True),
+
     db: Session = Depends(get_db),
     current_user=Depends(get_current_user),
 ):
@@ -216,13 +224,29 @@ def upload_document(
             detail="No files provided.",
         )
 
+    # Validate the selected OCR engine.
+    supported_engines = {"tesseract", "rapidocr"}
+
+    ocr_engine = ocr_engine.lower().strip()
+
+    if ocr_engine not in supported_engines:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Unsupported OCR engine. "
+                "Choose tesseract or rapidocr."
+            ),
+        )
+
     repository = DocumentRepository(session=db)
 
+    # OCR is initialized later in the background worker,
+    # using the engine selected by the user.
     importer = DocumentImporter(
         storage=DocumentStorage(Path("data/storage")),
         repository=repository,
         csv_reader=CSVReader(),
-        pdf_reader=PDFReader(),
+        pdf_reader=None,
     )
 
     results = []
@@ -230,14 +254,12 @@ def upload_document(
     for file in files:
 
         filename = file.filename or "unknown"
-
         document = None
 
         try:
             if not file.filename:
                 raise ValueError("No filename provided.")
 
-            # Remove directory information from filename.
             filename = Path(
                 file.filename.replace("\\", "/")
             ).name
@@ -255,22 +277,25 @@ def upload_document(
                         destination,
                     )
 
-                # Import document and save metadata.
                 document = importer.import_file(
                     temp_path,
                     owner_id=current_user.id,
                 )
 
-            # Schedule background processing.
+            # Schedule background processing with OCR settings.
             background_tasks.add_task(
                 process_document_in_background,
                 document.id,
                 current_user.id,
+                ocr_engine,
+                ocr_language,
+                show_confidence,
             )
 
             logger.info(
-                "Document %s uploaded successfully.",
+                "Document %s uploaded successfully. OCR engine: %s",
                 document.id,
+                ocr_engine,
             )
 
             results.append(
@@ -287,7 +312,6 @@ def upload_document(
                         page_count=None,
                         preview=None,
                         has_ocr=False,
-
                     ),
                 )
             )
@@ -312,14 +336,13 @@ def upload_document(
                 )
             )
 
-        except Exception as error:
+        except Exception:
 
             logger.exception(
                 "Unexpected error while uploading %s",
                 filename,
             )
 
-            # Clean up only the failed document.
             if document is not None:
                 try:
                     db.rollback()

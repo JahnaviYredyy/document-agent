@@ -151,13 +151,31 @@ export async function getDocuments() {
     return handleApiResponse(response);
 }
 
-// Upload multiple documents.
-export async function uploadDocuments(files) {
+// Upload multiple documents with OCR settings.
+// Upload multiple documents with OCR settings.
+export async function uploadDocuments(files, ocrSettings = {}) {
     const formData = new FormData();
 
+    // Add all selected documents.
     files.forEach((file) => {
         formData.append("files", file);
     });
+
+    // Add OCR configuration.
+    formData.append(
+        "ocr_engine",
+        ocrSettings.engine || "tesseract"
+    );
+
+    formData.append(
+        "ocr_language",
+        ocrSettings.language || "eng"
+    );
+
+    formData.append(
+        "show_confidence",
+        String(ocrSettings.showConfidence ?? true)
+    );
 
     const response = await authenticatedFetch("/documents/", {
         method: "POST",
@@ -166,7 +184,6 @@ export async function uploadDocuments(files) {
 
     return handleApiResponse(response);
 }
-
 // Fetch an individual document and its preview.
 export async function getDocument(documentId) {
     const response = await authenticatedFetch(

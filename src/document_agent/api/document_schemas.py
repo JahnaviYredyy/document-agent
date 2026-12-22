@@ -48,9 +48,10 @@ class DocumentResponse(BaseModel):
     imported_at: datetime
     page_count: int | None = None
     preview: str | None = None
-
-    # Indicates whether OCR was used during PDF processing.
     has_ocr: bool = False
+    ocr_engine: str | None = None
+    ocr_confidence: float | None = None
+    show_ocr_confidence: bool = True
 
     document_type: DocumentType = "unknown"
 

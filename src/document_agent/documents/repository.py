@@ -174,6 +174,9 @@ class DocumentRepository:
         status: str,
         page_count: int | None,
         preview_text: str | None,
+        ocr_engine: str | None = None,
+        ocr_confidence: str | None = None,
+        show_ocr_confidence: bool = True,
     ) -> bool:
         """Save the result of background document processing."""
 
@@ -196,6 +199,11 @@ class DocumentRepository:
                 document.page_count = page_count
                 document.preview_text = preview_text
 
+                if status == "completed":
+                    document.ocr_engine = ocr_engine
+                    document.ocr_confidence = ocr_confidence
+                    document.show_ocr_confidence = True
+
                 self.session.commit()
                 return True
 
@@ -217,6 +225,17 @@ class DocumentRepository:
             document.status = status
             document.page_count = page_count
             document.preview_text = preview_text
+
+            if status == "completed":
+                document.ocr_engine = ocr_engine
+                document.ocr_confidence = ocr_confidence
+                document.show_ocr_confidence = True
+
+            else:
+                document.ocr_engine = None
+                document.ocr_confidence = None
+                document.show_ocr_confidence = None
+
 
         return True
 

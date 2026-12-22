@@ -10,6 +10,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     JSON,
+    Float
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -131,4 +132,20 @@ class DocumentModel(Base):
         Boolean,
         nullable=False,
         server_default="false",
+    )
+
+    ocr_engine: Mapped[str | None] = mapped_column(
+    String(50),
+    nullable=True,
+    )
+
+    ocr_confidence: Mapped[float | None] = mapped_column(
+    Float,
+    nullable=True,
+    )
+
+    show_ocr_confidence: Mapped[bool] = mapped_column(
+    Boolean,
+    nullable=False,
+    server_default="true",
     )

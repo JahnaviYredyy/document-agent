@@ -1,5 +1,6 @@
 
 import { useEffect, useState, useRef } from "react";
+
 import {
     getDocuments,
     uploadDocuments,
@@ -7,6 +8,13 @@ import {
     getDocumentFile,
     deleteDocument,
 } from "../services/api";
+
+import DocumentPreviewModel from "../components/DocumentPreviewModel";
+import DocumentStats from "../components/DocumentStats";
+import DocumentTable from "../components/DocumentTable";
+import DocumentUpload from "../components/DocumentUpload";
+import OCRSettings from "../components/OCRSettings";
+
 import "./DocumentLibrary.css";
 
 function DocumentLibrary() {
@@ -17,6 +25,13 @@ function DocumentLibrary() {
     const [notification, setNotification] = useState("");
     const [selectedDocument, setSelectedDocument] = useState(null);
     const [search, setSearch] = useState("");
+
+    // OCR configuration.
+    const [ocrSettings, setOcrSettings] = useState({
+        engine: "tesseract",
+        language: "eng",
+        showConfidence: true,
+    });
 
     const [pdfPreviewUrl, setPdfPreviewUrl] = useState("");
     const [pdfLoading, setPdfLoading] = useState(false);
@@ -73,13 +88,27 @@ function DocumentLibrary() {
                 return {
                     ...previous,
                     ...updatedDocument,
+
                     preview:
                         updatedDocument.preview ?? previous.preview,
+
                     has_ocr:
                         updatedDocument.has_ocr ?? previous.has_ocr,
+
+                    ocr_engine:
+                        updatedDocument.ocr_engine ?? previous.ocr_engine,
+
+                    ocr_confidence:
+                        updatedDocument.ocr_confidence ?? previous.ocr_confidence,
+
+                    show_ocr_confidence:
+                        updatedDocument.show_ocr_confidence ??
+                        previous.show_ocr_confidence,
+
                     extracted_details:
                         updatedDocument.extracted_details ??
                         previous.extracted_details,
+
                     document_type:
                         updatedDocument.document_type ??
                         previous.document_type,
@@ -94,6 +123,7 @@ function DocumentLibrary() {
         }
     }
 
+    // Load documents when the component mounts.
     useEffect(() => {
         loadDocuments();
     }, []);
@@ -122,7 +152,7 @@ function DocumentLibrary() {
         };
     }, []);
 
-    // Upload multiple documents.
+    // Upload multiple documents with OCR settings.
     async function handleUpload(event) {
         const selectedFiles = Array.from(event.target.files || []);
 
@@ -153,7 +183,10 @@ function DocumentLibrary() {
         setNotification("");
 
         try {
-            const results = await uploadDocuments(selectedFiles);
+            const results = await uploadDocuments(
+                selectedFiles,
+                ocrSettings
+            );
 
             const successfulDocuments = results
                 .filter((result) => result.success && result.document)
@@ -282,12 +315,14 @@ function DocumentLibrary() {
         }
     }
 
+    // Filter documents based on the search input.
     const filteredDocuments = documents.filter((doc) =>
         doc.original_name
             .toLowerCase()
             .includes(search.toLowerCase())
     );
 
+    // Get CSS class based on ingestion status.
     function getStatusClass(status) {
         switch (status?.toLowerCase()) {
             case "completed":
@@ -309,6 +344,7 @@ function DocumentLibrary() {
         }
     }
 
+    // Format document type and status for display.
     function formatDocumentType(type) {
         if (!type || type === "unknown") {
             return "Unknown";
@@ -317,112 +353,6 @@ function DocumentLibrary() {
         return type
             .replaceAll("_", " ")
             .replace(/\b\w/g, (char) => char.toUpperCase());
-    }
-
-    // Display document intelligence without extraction_status.
-    function renderDocumentIntelligence(document) {
-        const details = document.extracted_details || {};
-        const extractedFields = details.fields || {};
-        const missingFields = details.missing_expected_fields || [];
-
-        const hasExtractedFields =
-            Object.keys(extractedFields).length > 0;
-
-        const hasMissingFields = missingFields.length > 0;
-
-        return (
-            <section className="intelligence-section">
-                <h3>Document Intelligence</h3>
-
-                <div className="intelligence-summary">
-                    <div className="intelligence-item">
-                        <span>Document Type</span>
-                        <strong>
-                            {formatDocumentType(document.document_type)}
-                        </strong>
-                    </div>
-                </div>
-
-                {/* Display extracted information. */}
-                <div className="extracted-fields">
-                    <h4>Extracted Information</h4>
-
-                    {hasExtractedFields ? (
-                        <div className="extracted-fields-list">
-                            {Object.entries(extractedFields).map(
-                                ([fieldName, fieldData]) => {
-                                    const value =
-                                        fieldData &&
-                                            typeof fieldData === "object" &&
-                                            "value" in fieldData
-                                            ? fieldData.value
-                                            : fieldData;
-
-                                    const page = fieldData?.page;
-                                    const evidence = fieldData?.evidence;
-
-                                    return (
-                                        <div
-                                            className="extracted-field"
-                                            key={fieldName}
-                                        >
-                                            <span className="extracted-field-name">
-                                                {formatDocumentType(fieldName)}
-                                            </span>
-
-                                            <strong className="extracted-field-value">
-                                                {value === null ||
-                                                    value === undefined ||
-                                                    value === ""
-                                                    ? "Not available"
-                                                    : typeof value === "object"
-                                                        ? JSON.stringify(value)
-                                                        : String(value)}
-                                            </strong>
-
-                                            {page && (
-                                                <small>
-                                                    Page: {page}
-                                                </small>
-                                            )}
-
-                                            {evidence && (
-                                                <small>
-                                                    Evidence: {evidence}
-                                                </small>
-                                            )}
-                                        </div>
-                                    );
-                                }
-                            )}
-                        </div>
-                    ) : (
-                        <p className="intelligence-message">
-                            No structured information was extracted for this document.
-                        </p>
-                    )}
-                </div>
-
-                {/* Display missing expected fields. */}
-                <div className="missing-fields">
-                    <h4>Missing Expected Fields</h4>
-
-                    {hasMissingFields ? (
-                        <ul>
-                            {missingFields.map((field) => (
-                                <li key={field}>
-                                    {formatDocumentType(field)}
-                                </li>
-                            ))}
-                        </ul>
-                    ) : (
-                        <p className="intelligence-message">
-                            No missing expected fields.
-                        </p>
-                    )}
-                </div>
-            </section>
-        );
     }
 
     if (loading) {
@@ -435,6 +365,8 @@ function DocumentLibrary() {
 
     return (
         <div className="document-library">
+
+            {/* Page heading and upload button. */}
             <div className="library-heading">
                 <div>
                     <h1>My Documents</h1>
@@ -443,20 +375,19 @@ function DocumentLibrary() {
                     </p>
                 </div>
 
-                <label className="upload-button">
-                    {uploading ? "Uploading..." : "+ Upload Documents"}
-
-                    <input
-                        type="file"
-                        multiple
-                        accept=".pdf,.txt,.md,.csv"
-                        onChange={handleUpload}
-                        disabled={uploading}
-                        hidden
-                    />
-                </label>
+                <DocumentUpload
+                    uploading={uploading}
+                    onUpload={handleUpload}
+                />
             </div>
 
+            {/* OCR settings. */}
+            <OCRSettings
+                settings={ocrSettings}
+                onSettingsChange={setOcrSettings}
+            />
+
+            {/* Error notification. */}
             {error && (
                 <div className="library-error">
                     {error}
@@ -464,6 +395,7 @@ function DocumentLibrary() {
                 </div>
             )}
 
+            {/* Success notification. */}
             {notification && (
                 <div className="library-notification">
                     {notification}
@@ -471,50 +403,10 @@ function DocumentLibrary() {
                 </div>
             )}
 
-            <div className="library-stats">
-                <div className="library-stat">
-                    <span>Total Documents</span>
-                    <strong>{documents.length}</strong>
-                </div>
+            {/* Document statistics. */}
+            <DocumentStats documents={documents} />
 
-                <div className="library-stat">
-                    <span>Completed</span>
-                    <strong>
-                        {
-                            documents.filter((doc) =>
-                                ["completed", "success"].includes(
-                                    doc.status?.toLowerCase()
-                                )
-                            ).length
-                        }
-                    </strong>
-                </div>
-
-                <div className="library-stat">
-                    <span>Processing</span>
-                    <strong>
-                        {
-                            documents.filter(
-                                (doc) =>
-                                    doc.status?.toLowerCase() === "processing"
-                            ).length
-                        }
-                    </strong>
-                </div>
-
-                <div className="library-stat">
-                    <span>Failed</span>
-                    <strong>
-                        {
-                            documents.filter(
-                                (doc) =>
-                                    doc.status?.toLowerCase() === "failed"
-                            ).length
-                        }
-                    </strong>
-                </div>
-            </div>
-
+            {/* Document list and search. */}
             <div className="library-content">
                 <div className="library-toolbar">
                     <h2>All Documents</h2>
@@ -527,177 +419,26 @@ function DocumentLibrary() {
                     />
                 </div>
 
-                {filteredDocuments.length === 0 ? (
-                    <div className="library-empty">
-                        <h3>No documents found</h3>
-                        <p>Upload a document to get started.</p>
-                    </div>
-                ) : (
-                    <div className="document-table-wrapper">
-                        <table className="document-table">
-                            <thead>
-                                <tr>
-                                    <th>Document</th>
-                                    <th>File Type</th>
-                                    <th>Document Type</th>
-                                    <th>Size</th>
-                                    <th>Ingestion Status</th>
-                                    <th>Uploaded</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-
-                            <tbody>
-                                {filteredDocuments.map((doc) => (
-                                    <tr key={doc.id}>
-                                        <td>{doc.original_name}</td>
-
-                                        <td>
-                                            {doc.file_type
-                                                ?.replace(/^\./, "")
-                                                .toUpperCase()}
-                                        </td>
-
-                                        <td>
-                                            {formatDocumentType(
-                                                doc.document_type
-                                            )}
-                                        </td>
-
-                                        <td>
-                                            {(doc.size_bytes / 1024).toFixed(1)} KB
-                                        </td>
-
-                                        <td>
-                                            <span
-                                                className={`document-status ${getStatusClass(
-                                                    doc.status
-                                                )}`}
-                                            >
-                                                {formatDocumentType(doc.status)}
-                                            </span>
-                                        </td>
-
-                                        <td>
-                                            {new Date(
-                                                doc.imported_at
-                                            ).toLocaleDateString()}
-                                        </td>
-
-                                        <td>
-                                            <div className="document-actions">
-                                                <button
-                                                    onClick={() =>
-                                                        handlePreview(doc.id)
-                                                    }
-                                                >
-                                                    Preview
-                                                </button>
-
-                                                <button
-                                                    className="delete-action"
-                                                    onClick={() =>
-                                                        handleDelete(doc.id)
-                                                    }
-                                                >
-                                                    Delete
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                <DocumentTable
+                    documents={filteredDocuments}
+                    onPreview={handlePreview}
+                    onDelete={handleDelete}
+                    getStatusClass={getStatusClass}
+                    formatDocumentType={formatDocumentType}
+                />
             </div>
 
-            {/* Document preview modal. */}
-            {selectedDocument && (
-                <div className="preview-overlay">
-                    <div className="preview-modal">
-                        <div className="preview-header">
-                            <div>
-                                <h2>
-                                    {selectedDocument.original_name}
-                                </h2>
+            {/* Separate document preview component. */}
+            <DocumentPreviewModel
+                document={selectedDocument}
+                pdfPreviewUrl={pdfPreviewUrl}
+                pdfLoading={pdfLoading}
+                onClose={closePreview}
+                isPdf={isPdf}
+                getStatusClass={getStatusClass}
+                formatDocumentType={formatDocumentType}
+            />
 
-                                <span
-                                    className={`document-status ${getStatusClass(
-                                        selectedDocument.status
-                                    )}`}
-                                >
-                                    {formatDocumentType(
-                                        selectedDocument.status
-                                    )}
-                                </span>
-                            </div>
-
-                            <button
-                                className="preview-close"
-                                onClick={closePreview}
-                            >
-                                ×
-                            </button>
-                        </div>
-
-                        {/* All preview content uses one scrollable area. */}
-                        <div className="preview-body">
-                            {selectedDocument.status?.toLowerCase() ===
-                                "processing" ? (
-                                <p>
-                                    Document is still being processed.
-                                    Please try again shortly.
-                                </p>
-                            ) : selectedDocument.status?.toLowerCase() ===
-                                "failed" ? (
-                                <p>
-                                    Document processing failed.
-                                    Preview is unavailable.
-                                </p>
-                            ) : isPdf(selectedDocument.file_type) ? (
-                                <>
-                                    {pdfLoading ? (
-                                        <p>Loading original PDF...</p>
-                                    ) : pdfPreviewUrl ? (
-                                        <iframe
-                                            className="pdf-preview-frame"
-                                            src={pdfPreviewUrl}
-                                            title="Original PDF Preview"
-                                        />
-                                    ) : (
-                                        <p>
-                                            Unable to display the original PDF.
-                                        </p>
-                                    )}
-                                </>
-                            ) : null}
-
-                            {/* OCR extracted text. */}
-                            {selectedDocument.has_ocr === true && (
-                                <section className="ocr-extracted-section">
-                                    <h3>OCR Extracted Information</h3>
-
-                                    {typeof selectedDocument.preview === "string" &&
-                                        selectedDocument.preview.trim() !== "" ? (
-                                        <pre>
-                                            {selectedDocument.preview}
-                                        </pre>
-                                    ) : (
-                                        <p className="intelligence-message">
-                                            OCR was performed, but no extracted
-                                            text is available in the preview.
-                                        </p>
-                                    )}
-                                </section>
-                            )}
-
-                            {/* Document intelligence. */}
-                            {renderDocumentIntelligence(selectedDocument)}
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }
