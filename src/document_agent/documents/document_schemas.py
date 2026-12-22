@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
-DocumentType = Literal[
+documentType = Literal[
     "invoice",
     "resume",
     "bank_statement",
@@ -49,6 +49,13 @@ class DocumentIntelligenceResult(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    document_type: DocumentType
+    document_type: documentType
 
-    extracted_details: ExtractionResult | None = None
+    extraction_status: Literal[
+        "completed",
+        "partially_completed",
+        "failed",
+        "unsupported",
+    ]
+
+    extracted_details: ExtractionResult

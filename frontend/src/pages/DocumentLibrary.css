@@ -911,3 +911,57 @@
         font-size: 12px;
     }
 }
+
+/* Document Intelligence improvements */
+
+.extracted-field-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.evidence-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.evidence-status.verified {
+    color: #15803d;
+    background: #dcfce7;
+}
+
+.evidence-status.unverified {
+    color: #b45309;
+    background: #fef3c7;
+}
+
+.extracted-field-page,
+.extracted-field-evidence,
+.extracted-field-warning {
+    display: block;
+    margin-top: 6px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.extracted-field-evidence {
+    color: #64748b;
+    font-size: 12px;
+}
+
+.extracted-field-warning {
+    color: #b45309;
+    font-size: 12px;
+}
+
+.extracted-field-value {
+    display: block;
+    margin-top: 8px;
+    overflow-wrap: anywhere;
+}

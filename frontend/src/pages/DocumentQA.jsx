@@ -13,7 +13,9 @@ function DocumentQA() {
     async function handleSubmit(event) {
         event.preventDefault();
 
-        if (!question.trim()) {
+        const trimmedQuestion = question.trim();
+
+        if (!trimmedQuestion) {
             setError("Please enter a question.");
             return;
         }
@@ -23,7 +25,11 @@ function DocumentQA() {
         setResponse(null);
 
         try {
-            const result = await askDocumentQuestion(question.trim(), limit);
+            const result = await askDocumentQuestion(
+                trimmedQuestion,
+                limit
+            );
+
             setResponse(result);
         } catch (err) {
             setError(err.message || "Unable to get an answer.");
@@ -40,7 +46,6 @@ function DocumentQA() {
 
     return (
         <div className="document-qa">
-
             <div className="qa-heading">
                 <h1>Document Q&A</h1>
                 <p>
@@ -50,7 +55,6 @@ function DocumentQA() {
 
             <div className="qa-question-card">
                 <form onSubmit={handleSubmit}>
-
                     <label htmlFor="question">
                         Enter your question
                     </label>
@@ -58,17 +62,18 @@ function DocumentQA() {
                     <textarea
                         id="question"
                         value={question}
-                        onChange={(event) => setQuestion(event.target.value)}
-                        placeholder="Example: What are the main topics discussed in my documents?"
+                        onChange={(event) =>
+                            setQuestion(event.target.value)
+                        }
+                        placeholder="Example: What is the invoice number and total amount?"
                         rows={4}
                         disabled={loading}
                     />
 
                     <div className="qa-form-footer">
-
                         <div className="qa-limit">
                             <label htmlFor="limit">
-                                Number of sources:
+                                Search result limit:
                             </label>
 
                             <select
@@ -92,21 +97,26 @@ function DocumentQA() {
                             className="qa-submit-button"
                             disabled={loading}
                         >
-                            {loading ? "Generating Answer..." : "Ask Question →"}
+                            {loading
+                                ? "Generating Answer..."
+                                : "Ask Question →"}
                         </button>
-
                     </div>
                 </form>
             </div>
 
             {error && (
-                <div className="qa-error">
+                <div className="qa-error" role="alert">
                     {error}
                 </div>
             )}
 
             {loading && (
-                <div className="qa-loading">
+                <div
+                    className="qa-loading"
+                    role="status"
+                    aria-live="polite"
+                >
                     <div className="qa-spinner"></div>
                     <p>
                         Searching your documents and generating an answer...
@@ -116,9 +126,7 @@ function DocumentQA() {
 
             {response && !loading && (
                 <div className="qa-result">
-
                     <div className="qa-answer-card">
-
                         <div className="qa-answer-heading">
                             <div>
                                 <span className="qa-answer-icon">✧</span>
@@ -128,25 +136,25 @@ function DocumentQA() {
 
                         <div className="qa-original-question">
                             <strong>Your question</strong>
-                            <p>{response.question}</p>
+                            <p>{response.question || question}</p>
                         </div>
 
                         <div className="qa-answer-text">
-                            {response.answer}
+                            {response.answer?.trim()
+                                ? response.answer
+                                : "No answer could be generated from your uploaded documents. Try rephrasing your question."}
                         </div>
-
                     </div>
 
                     <button
+                        type="button"
                         className="qa-new-question-button"
                         onClick={handleNewQuestion}
                     >
                         + Ask Another Question
                     </button>
-
                 </div>
             )}
-
         </div>
     );
 }

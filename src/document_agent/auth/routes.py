@@ -433,8 +433,8 @@ def ask_question(
     current_user=Depends(get_current_user),
 ):
     """
-    Answer questions using relevant chunks from all
-    documents belonging to the logged-in user.
+    Answer questions using structured extracted fields and 
+    relevant chunks from all documents belonging to the logged-in user.
     """
 
     try:

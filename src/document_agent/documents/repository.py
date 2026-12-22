@@ -175,7 +175,7 @@ class DocumentRepository:
         page_count: int | None,
         preview_text: str | None,
         ocr_engine: str | None = None,
-        ocr_confidence: str | None = None,
+        ocr_confidence: float | None = None,
         show_ocr_confidence: bool = True,
     ) -> bool:
         """Save the result of background document processing."""
@@ -198,11 +198,15 @@ class DocumentRepository:
                 document.status = status
                 document.page_count = page_count
                 document.preview_text = preview_text
+                document.show_ocr_confidence = show_ocr_confidence
 
                 if status == "completed":
                     document.ocr_engine = ocr_engine
                     document.ocr_confidence = ocr_confidence
-                    document.show_ocr_confidence = True
+                else:
+                    document.ocr_engine = None
+                    document.ocr_confidence = None
+                    document.has_ocr = False
 
                 self.session.commit()
                 return True
@@ -225,17 +229,15 @@ class DocumentRepository:
             document.status = status
             document.page_count = page_count
             document.preview_text = preview_text
+            document.show_ocr_confidence = show_ocr_confidence
 
             if status == "completed":
                 document.ocr_engine = ocr_engine
                 document.ocr_confidence = ocr_confidence
-                document.show_ocr_confidence = True
-
             else:
                 document.ocr_engine = None
                 document.ocr_confidence = None
-                document.show_ocr_confidence = None
-
+                document.has_ocr = False
 
         return True
 
@@ -296,3 +298,54 @@ class DocumentRepository:
             document.has_ocr = has_ocr
 
         return True
+
+    def get_document_intelligence(
+        self,
+        owner_id: str,
+        document_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """
+        Retrieve structured intelligence from completed documents
+        belonging to the specified user.
+
+        Optionally restrict retrieval to one document.
+        """
+
+        statement = select(
+            DocumentModel.id,
+            DocumentModel.original_name,
+            DocumentModel.document_type,
+            DocumentModel.extracted_details,
+        ).where(
+            DocumentModel.owner_id == owner_id,
+            DocumentModel.status == "completed",
+            DocumentModel.extracted_details.is_not(None),
+        )
+
+        if document_id is not None:
+            statement = statement.where(
+                DocumentModel.id == document_id
+            )
+
+        statement = statement.order_by(
+            DocumentModel.imported_at.desc()
+        )
+
+        # Reuse the existing database session when available.
+        if self.session is not None:
+            results = self.session.execute(statement).all()
+
+        # Otherwise, create and close a temporary session.
+        else:
+            with SessionLocal() as session:
+                results = session.execute(statement).all()
+
+        return [
+            {
+                "document_id": row.id,
+                "document_name": row.original_name,
+                "document_type": row.document_type,
+                "extracted_details": row.extracted_details,
+            }
+            for row in results
+        ]
