@@ -23,6 +23,7 @@ class DocumentChunkRepository:
                 page_number = chunk["page_number"],
                 chunk_index = chunk["chunk_index"],
                 text = chunk["text"],
+                topic = chunk.get("topic"),
                 embedding = chunk["embedding"]
             )
 

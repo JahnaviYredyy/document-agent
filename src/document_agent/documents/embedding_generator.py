@@ -1,5 +1,8 @@
 #This file converts the text into numerical vectors using Sentence transformer library
+from functools import lru_cache
+
 from sentence_transformers import SentenceTransformer
+
 
 class EmbeddingGenerator:
     """Converts document text into numerical embeddings using a Sentence Transformer model."""
@@ -45,3 +48,11 @@ class EmbeddingGenerator:
         )
 
         return embeddings.tolist()
+
+
+@lru_cache(maxsize=1)
+def get_embedding_generator(
+    model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+) -> EmbeddingGenerator:
+    """Return a cached EmbeddingGenerator instance to avoid reloading the model."""
+    return EmbeddingGenerator(model_name=model_name)

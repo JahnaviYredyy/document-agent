@@ -1,27 +1,30 @@
 # This file performs hybrid search (semantic + keyword + RRF) across documents.
 
+import os
+
 from sqlalchemy import Text, cast, func, select
 from sqlalchemy.dialects.postgresql import TSQUERY
 from sqlalchemy.orm import Session
 
-from document_agent.documents.embedding_generator import EmbeddingGenerator
-from document_agent.database.document_chunk import DocumentChunk
 from document_agent.database.db_models import DocumentModel
+from document_agent.database.document_chunk import DocumentChunk
+from document_agent.documents.embedding_generator import get_embedding_generator
 
 
 class SemanticSearch:
-    """Find relevant chunks across all documents belonging to a user."""
+    """Find relevant chunks across completed documents belonging to a user."""
 
     MAX_LIMIT = 20
     DEFAULT_LIMIT = 5
-    CANDIDATE_LIMIT = 40    # chunks considered by each search
-    MAX_PER_DOCUMENT = 3    # when searching across all documents
-    MAX_DISTANCE = 0.8      # semantic matches weaker than this are dropped
+    CANDIDATE_LIMIT = 40  # chunks considered by each search
+    MAX_PER_DOCUMENT = 3  # when searching across all documents
+    MAX_DISTANCE = float(os.getenv("SEMANTIC_MAX_DISTANCE", "0.8"))
+    FTS_CONFIG = os.getenv("SEARCH_FTS_CONFIG", "simple")
     RRF_K = 60
 
     def __init__(self, db: Session):
         self.db = db
-        self.embedding_generator = EmbeddingGenerator()
+        self.embedding_generator = get_embedding_generator()
 
     def _top_chunks(self, order_by, conditions, per_document):
         """Return (chunk_id, score) rows, best first, capped per document."""
@@ -45,15 +48,70 @@ class SemanticSearch:
         )
         return self.db.execute(query).all()
 
+    @staticmethod
+    def _select_diverse(
+        rows: list,
+        results: dict,
+        limit: int,
+        per_document: int,
+        prefer_diversity: bool,
+    ) -> list[dict]:
+        """Select highest-scoring chunks while ensuring multi-document coverage."""
+        final = []
+        per_doc_count: dict[str, int] = {}
+        selected_ids = set()
+
+        def _append(chunk, document_name):
+            item = results[chunk.id]
+            if item["semantic_rank"] and item["keyword_rank"]:
+                search_type = "hybrid"
+            else:
+                search_type = "semantic" if item["semantic_rank"] else "keyword"
+
+            final.append({
+                "document_id": chunk.document_id,
+                "document_name": document_name,
+                "page_number": chunk.page_number,
+                "chunk_index": chunk.chunk_index,
+                "topic": chunk.topic,
+                "text": chunk.text,
+                "search_type": search_type,
+                **item,
+            })
+            per_doc_count[chunk.document_id] = (
+                per_doc_count.get(chunk.document_id, 0) + 1
+            )
+            selected_ids.add(chunk.id)
+
+        # Pass 1: pick the best chunk from each distinct document first.
+        if prefer_diversity:
+            for chunk, document_name in rows:
+                if chunk.document_id in per_doc_count:
+                    continue
+                _append(chunk, document_name)
+                if len(final) == limit:
+                    return final
+
+        # Pass 2: fill remaining slots by score up to per_document cap.
+        for chunk, document_name in rows:
+            if chunk.id in selected_ids:
+                continue
+            if per_doc_count.get(chunk.document_id, 0) >= per_document:
+                continue
+            _append(chunk, document_name)
+            if len(final) == limit:
+                break
+
+        return final
+
     def search(
         self,
         question: str,
         owner_id: str,
         limit: int = DEFAULT_LIMIT,
         document_id: str | None = None,
-        
+        document_ids: list[str] | None = None,
     ) -> list[dict]:
-
         if not question or not question.strip():
             raise ValueError("Question cannot be empty.")
         if not owner_id:
@@ -63,12 +121,27 @@ class SemanticSearch:
 
         question = question.strip()
 
-        filters = [DocumentModel.owner_id == owner_id]
+        filters = [
+            DocumentModel.owner_id == owner_id,
+            DocumentModel.status == "completed",
+        ]
+
+        target_ids = [doc_id for doc_id in (document_ids or []) if doc_id]
         if document_id:
             filters.append(DocumentChunk.document_id == document_id)
             per_document = self.CANDIDATE_LIMIT
+            prefer_diversity = False
+        elif target_ids:
+            filters.append(DocumentChunk.document_id.in_(target_ids))
+            per_document = (
+                self.CANDIDATE_LIMIT
+                if len(target_ids) == 1
+                else self.MAX_PER_DOCUMENT
+            )
+            prefer_diversity = len(target_ids) > 1
         else:
             per_document = self.MAX_PER_DOCUMENT
+            prefer_diversity = True
 
         # 1. Semantic search, best chunks within each document.
         distance = DocumentChunk.embedding.cosine_distance(
@@ -78,14 +151,23 @@ class SemanticSearch:
             distance, [*filters, distance <= self.MAX_DISTANCE], per_document
         )
 
-        # 2. Keyword search, matching ANY of the words (OR instead of AND).
+        # 2. Full-text search using configurable dictionary (not hardcoded English).
         ts_query = cast(
             func.replace(
-                cast(func.plainto_tsquery("english", question), Text), "&", "|"
+                cast(func.plainto_tsquery(self.FTS_CONFIG, question), Text),
+                "&",
+                "|",
             ),
             TSQUERY,
         )
-        ts_vector = func.to_tsvector("english", DocumentChunk.text)
+        ts_vector = func.to_tsvector(
+            self.FTS_CONFIG,
+            func.concat_ws(
+                " ",
+                func.coalesce(DocumentChunk.topic, ""),
+                DocumentChunk.text,
+            ),
+        )
         keyword = self._top_chunks(
             -func.ts_rank(ts_vector, ts_query),
             [*filters, ts_vector.op("@@")(ts_query)],
@@ -96,12 +178,15 @@ class SemanticSearch:
         results = {}
         for kind, rows in (("semantic", semantic), ("keyword", keyword)):
             for rank, (chunk_id, score) in enumerate(rows, start=1):
-                item = results.setdefault(chunk_id, {
-                    "distance": None,
-                    "semantic_rank": None,
-                    "keyword_rank": None,
-                    "rrf_score": 0.0,
-                })
+                item = results.setdefault(
+                    chunk_id,
+                    {
+                        "distance": None,
+                        "semantic_rank": None,
+                        "keyword_rank": None,
+                        "rrf_score": 0.0,
+                    },
+                )
                 item[f"{kind}_rank"] = rank
                 item["rrf_score"] += 1 / (self.RRF_K + rank)
                 if kind == "semantic":
@@ -116,32 +201,16 @@ class SemanticSearch:
             .where(DocumentChunk.id.in_(results), *filters)
         ).all()
 
-        # 4. Take the best overall, without letting one document fill every slot.
-        rows.sort(key=lambda row: results[row[0].id]["rrf_score"], reverse=True)
+        # 4. Sort by fused relevance score and select diverse documents first.
+        rows.sort(
+            key=lambda row: results[row[0].id]["rrf_score"],
+            reverse=True,
+        )
 
-        final, per_doc_count = [], {}
-        for chunk, document_name in rows:
-            count = per_doc_count.get(chunk.document_id, 0)
-            if count >= per_document:
-                continue
-            per_doc_count[chunk.document_id] = count + 1
-
-            item = results[chunk.id]
-            if item["semantic_rank"] and item["keyword_rank"]:
-                search_type = "hybrid"
-            else:
-                search_type = "semantic" if item["semantic_rank"] else "keyword"
-
-            final.append({
-                "document_id": chunk.document_id,
-                "document_name": document_name,
-                "page_number": chunk.page_number,
-                "chunk_index": chunk.chunk_index,
-                "text": chunk.text,
-                "search_type": search_type,
-                **item,
-            })
-            if len(final) == limit:
-                break
-
-        return final
+        return self._select_diverse(
+            rows=rows,
+            results=results,
+            limit=limit,
+            per_document=per_document,
+            prefer_diversity=prefer_diversity,
+        )

@@ -12,72 +12,11 @@ logger = logging.getLogger(__name__)
 
 
 class DocumentExtractor:
-    """Dynamically extracts information from different document types."""
+    """Dynamically discovers and extracts information from documents."""
 
     MAX_TEXT_CHARS = 16000
     MAX_OUTPUT_TOKENS = 4000
     MAX_FIELDS = 25
-
-    EXPECTED_FIELDS = {
-        "invoice": [
-            "invoice_number",
-            "vendor_name",
-            "invoice_date",
-            "due_date",
-            "total_amount",
-            "taxable_amount",
-            "cgst",
-            "sgst",
-            "igst",
-            "gstin",
-            "hsn_code",
-            "quantity",
-            "payment_terms",
-        ],
-        "resume": [
-            "candidate_name",
-            "email",
-            "phone",
-            "location",
-            "skills",
-            "education",
-            "work_experience",
-            "certifications",
-            "projects",
-        ],
-        "bank_statement": [
-            "account_holder",
-            "bank_name",
-            "account_number",
-            "statement_period",
-            "opening_balance",
-            "closing_balance",
-            "debit_total",
-            "credit_total",
-        ],
-        "agreement": [
-            "agreement_title",
-            "parties",
-            "agreement_date",
-            "effective_date",
-            "expiry_date",
-            "important_terms",
-            "obligations",
-            "termination_clause",
-        ],
-        "textbook": [
-            "book_title",
-            "author",
-            "publisher",
-            "publication_year",
-            "subject",
-            "chapter_titles",
-            "topics",
-        ],
-        "unknown": [],
-    }
-
-    SUPPORTED_TYPES = set(EXPECTED_FIELDS.keys())
 
     def __init__(self):
         self.llm_service = LLMService()
@@ -88,15 +27,7 @@ class DocumentExtractor:
 
     @staticmethod
     def _normalize_text(text: str) -> str:
-        """
-        Normalize text for evidence comparison.
-
-        Handles:
-        - Uppercase/lowercase differences
-        - Unicode formatting differences
-        - Punctuation differences
-        - Extra whitespace
-        """
+        """Normalize text for evidence comparison."""
 
         if not isinstance(text, str):
             return ""
@@ -104,8 +35,6 @@ class DocumentExtractor:
         text = unicodedata.normalize("NFKC", text)
         text = text.casefold()
 
-        # Remove punctuation and symbols while retaining letters
-        # and numbers.
         text = "".join(
             character
             if character.isalnum() or character.isspace()
@@ -148,7 +77,6 @@ class DocumentExtractor:
 
         for index, match in enumerate(matches):
             page_number = int(match.group(1))
-
             start = match.end()
 
             end = (
@@ -165,12 +93,7 @@ class DocumentExtractor:
         self,
         document_text: str,
     ) -> tuple[str, bool]:
-        """
-        Prepare document text within the character limit.
-
-        When page markers exist, distribute the available character
-        budget across pages instead of taking only the first pages.
-        """
+        """Prepare document text within the character limit."""
 
         if len(document_text) <= self.MAX_TEXT_CHARS:
             return document_text, False
@@ -188,7 +111,6 @@ class DocumentExtractor:
 
         page_numbers = sorted(page_texts)
 
-        # Reserve some space for page markers.
         marker_budget = len(page_numbers) * 15
 
         available_chars = max(
@@ -212,12 +134,10 @@ class DocumentExtractor:
             )
 
         prepared_text = "\n\n".join(selected_pages)
-
-        # Enforce the hard character limit.
         prepared_text = prepared_text[:self.MAX_TEXT_CHARS]
 
         logger.warning(
-            "Document text exceeded the extraction limit. "
+            "Document text exceeded extraction limit. "
             "Original characters: %s, processed characters: %s, "
             "pages: %s",
             len(document_text),
@@ -238,15 +158,7 @@ class DocumentExtractor:
         document_text: str,
         page_texts: dict[int, str],
     ) -> tuple[str | None, int | None]:
-        """
-        Validate evidence against the document.
-
-        Evidence is retained only when its normalized text can
-        be found in the document.
-
-        A page number is retained only when evidence is found
-        on that specific page.
-        """
+        """Validate evidence against the actual document text."""
 
         if not isinstance(evidence, str) or not evidence.strip():
             return None, None
@@ -256,7 +168,6 @@ class DocumentExtractor:
         if not normalized_evidence:
             return None, None
 
-        # If a valid page number is provided, check that page first.
         if (
             isinstance(page, int)
             and not isinstance(page, bool)
@@ -272,10 +183,8 @@ class DocumentExtractor:
                 if normalized_evidence in normalized_page:
                     return evidence, page
 
-                # Evidence is not supported by the claimed page.
                 return None, None
 
-        # If the page is unavailable or invalid, check the full text.
         normalized_document = self._normalize_text(document_text)
 
         if normalized_evidence in normalized_document:
@@ -315,80 +224,95 @@ class DocumentExtractor:
     def extract(
         self,
         document_text: str,
-        document_type: str,
+        document_type: str = "unknown",
     ) -> dict[str, Any]:
         """
-        Dynamically discover and extract important document information.
+        Discover and extract useful fields from any document.
 
-        Returns extracted fields, supporting evidence and missing fields.
+        Field names and descriptions are generated dynamically
+        from the actual document content.
         """
 
         if not isinstance(document_text, str) or not document_text.strip():
             raise ValueError("Document text cannot be empty.")
 
-        if document_type not in self.SUPPORTED_TYPES:
-            raise ValueError(
-                f"Unsupported document type: {document_type}"
-            )
+        if not isinstance(document_type, str):
+            document_type = "unknown"
 
-        # Prepare text without automatically discarding all later pages.
+        document_type = document_type.strip() or "unknown"
+
         text_to_process, was_truncated = self._prepare_document_text(
             document_text
         )
 
-        expected_fields = self.EXPECTED_FIELDS[document_type]
-
         prompt = f"""
-You are an intelligent document information extraction system.
+You are an intelligent and general-purpose document
+information extraction system.
 
-Document type: {document_type}
+The document may belong to ANY category or domain.
 
-Your task is to discover and extract useful information from the
-provided document.
+Document type information, if available:
+{document_type}
+
+Your task is to understand the actual document content and
+dynamically discover the useful information contained in it.
 
 IMPORTANT INSTRUCTIONS:
 
-1. Discover fields dynamically. Do not restrict extraction to expected fields.
-2. Check all expected fields listed below.
-3. Include additional useful information when available.
-4. Use meaningful snake_case field names.
-5. Extract only information supported by the document.
-6. Never invent, assume or calculate missing information.
-7. Preserve amounts, dates, identifiers and names accurately.
-8. Do not confuse taxable amount with total invoice amount.
-9. Do not confuse opening balance with closing balance.
-10. For every extracted field provide:
-    - value: extracted information
+1. Discover fields from the document itself.
+2. Do not use a predefined list of document types or fields.
+3. Do not assume that the document belongs to a familiar category.
+4. Identify the important information that a user might want
+   to search for later.
+5. Generate meaningful field names using snake_case.
+6. Generate a short description explaining what each field means.
+7. Identify the appropriate data type for each field.
+8. Extract only information supported by the document.
+9. Never invent, assume or guess missing information.
+10. Preserve names, amounts, dates, identifiers and other values accurately.
+11. Do not confuse similar values, such as subtotal and final total.
+12. For every extracted field provide:
+    - value: actual extracted information
+    - description: meaning of the field
+    - data_type: string, number, date, boolean, list or object
     - page: page number if identifiable, otherwise null
     - evidence: exact supporting text from the document
-11. Do not invent page numbers or evidence.
-12. Evidence must support the extracted value.
-13. Keep evidence concise.
-14. Avoid duplicate or repetitive fields.
-15. Extract no more than {self.MAX_FIELDS} useful fields.
-16. If a value cannot be reliably identified, omit that field.
-17. Do not calculate totals or derive values that are not explicitly present.
-18. For lists, preserve the individual items where appropriate.
-19. Do not return empty strings, null values or empty objects as extracted values.
+13. Evidence must support the extracted value.
+14. Do not invent evidence or page numbers.
+15. Keep evidence concise.
+16. Avoid duplicate or repetitive fields.
+17. Extract no more than {self.MAX_FIELDS} useful fields.
+18. If a value cannot be reliably identified, omit that field.
+19. Do not calculate totals or derive values that are not
+    explicitly present.
+20. Preserve individual items in lists where appropriate.
+21. Do not return empty values.
+22. Prioritize useful information over insignificant formatting details.
+23. When multiple labels appear on one line and multiple values appear on
+    the next line (columnar/table layout), match each value positionally to
+    its label above it; never combine adjacent column values into one field.
 
-Expected fields to check:
-
-{json.dumps(expected_fields)}
-
-Return a valid JSON object in this exact structure:
+Return a valid JSON object using exactly this structure:
 
 {{
     "fields": {{
         "field_name": {{
             "value": "extracted value",
+            "description": "What this field represents",
+            "data_type": "string",
             "page": null,
-            "evidence": "exact supporting text"
+            "evidence": "Exact supporting text"
         }}
-    }},
-    "missing_expected_fields": []
+    }}
 }}
 
-Document content:
+If no useful information can be extracted, return:
+
+{{
+    "fields": {{}}
+}}
+
+DOCUMENT CONTENT:
 
 {text_to_process}
 """
@@ -400,10 +324,11 @@ Document content:
                     {
                         "role": "system",
                         "content": (
-                            "You are a careful document information "
-                            "extraction system. Extract accurately. "
-                            "Never invent missing values or evidence. "
-                            "Return a valid JSON object only."
+                            "You are a general-purpose document "
+                            "information extraction system. "
+                            "Discover fields from actual document content. "
+                            "Never invent values, descriptions or evidence. "
+                            "Return valid JSON only."
                         ),
                     },
                     {
@@ -435,8 +360,7 @@ Document content:
             if finish_reason == "length":
                 raise ValueError(
                     "LLM extraction response was truncated because "
-                    "the output token limit was reached "
-                    f"({self.MAX_OUTPUT_TOKENS} tokens)."
+                    "the output token limit was reached."
                 )
 
             result = self._clean_json_response(result)
@@ -456,8 +380,7 @@ Document content:
                 )
 
                 raise ValueError(
-                    "LLM returned invalid JSON during document "
-                    "information extraction."
+                    "LLM returned invalid JSON during extraction."
                 ) from exc
 
             if not isinstance(extracted_data, dict):
@@ -488,7 +411,6 @@ Document content:
                     )
                     break
 
-                # Validate field names.
                 if not isinstance(field_name, str):
                     continue
 
@@ -502,7 +424,6 @@ Document content:
                     )
                     continue
 
-                # Validate field structure.
                 if not isinstance(field_data, dict):
                     continue
 
@@ -514,7 +435,6 @@ Document content:
                 if self._is_empty(value):
                     continue
 
-                # Validate page and evidence.
                 evidence, page = self._validate_evidence(
                     evidence=field_data.get("evidence"),
                     page=field_data.get("page"),
@@ -527,43 +447,42 @@ Document content:
                 else:
                     unverified_count += 1
 
-                # Preserve the existing database/API structure.
-                # Unverified values remain available, but their
-                # evidence and page are not presented as verified.
+                description = field_data.get("description")
+
+                if not isinstance(description, str):
+                    description = ""
+
+                data_type = field_data.get("data_type")
+
+                if not isinstance(data_type, str):
+                    data_type = "unknown"
+
                 validated_fields[field_name] = {
                     "value": value,
+                    "description": description,
+                    "data_type": data_type,
                     "page": page,
                     "evidence": evidence,
                 }
 
-            # Calculate missing expected fields from validated results.
-            missing_fields = [
-                field
-                for field in expected_fields
-                if (
-                    field not in validated_fields
-                    or self._is_empty(
-                        validated_fields[field]["value"]
-                    )
-                )
-            ]
-
             logger.info(
-                "Document extraction completed. "
-                "Type: %s, extracted fields: %s, "
+                "Dynamic extraction completed. "
+                "Document type: %s, extracted fields: %s, "
                 "verified evidence: %s, unverified evidence: %s, "
-                "missing expected fields: %s, input truncated: %s",
+                "input truncated: %s",
                 document_type,
                 len(validated_fields),
                 verified_count,
                 unverified_count,
-                len(missing_fields),
                 was_truncated,
             )
 
             return {
                 "fields": validated_fields,
-                "missing_expected_fields": missing_fields,
+
+                # Kept temporarily for compatibility with the
+                # existing API and frontend.
+                "missing_expected_fields": [],
             }
 
         except Exception:

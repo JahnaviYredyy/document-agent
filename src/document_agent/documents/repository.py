@@ -203,10 +203,15 @@ class DocumentRepository:
                 if status == "completed":
                     document.ocr_engine = ocr_engine
                     document.ocr_confidence = ocr_confidence
+                    document.processing_stage = "completed"
+                    document.processing_progress = 100
+                    document.processing_message = "Document processing complete."
                 else:
                     document.ocr_engine = None
                     document.ocr_confidence = None
                     document.has_ocr = False
+                    document.processing_stage = "failed"
+                    document.processing_progress = 0
 
                 self.session.commit()
                 return True
@@ -234,12 +239,106 @@ class DocumentRepository:
             if status == "completed":
                 document.ocr_engine = ocr_engine
                 document.ocr_confidence = ocr_confidence
+                document.processing_stage = "completed"
+                document.processing_progress = 100
+                document.processing_message = "Document processing complete."
             else:
                 document.ocr_engine = None
                 document.ocr_confidence = None
                 document.has_ocr = False
+                document.processing_stage = "failed"
+                document.processing_progress = 0
 
         return True
+
+    def update_processing_progress(
+        self,
+        document_id: str,
+        owner_id: str,
+        stage: str,
+        progress: int,
+        message: str | None = None,
+    ) -> bool:
+        """Update stage, percentage (0-100), and message during background work."""
+        clamped = max(0, min(100, int(progress)))
+
+        if self.session is not None:
+            try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+                document = self.session.scalar(statement)
+                if document is None:
+                    return False
+
+                document.processing_stage = stage[:50]
+                document.processing_progress = clamped
+                document.processing_message = message
+                self.session.commit()
+                return True
+            except Exception:
+                self.session.rollback()
+                raise
+
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
+            )
+            document = session.scalar(statement)
+            if document is None:
+                return False
+
+            document.processing_stage = stage[:50]
+            document.processing_progress = clamped
+            document.processing_message = message
+
+        return True
+
+    def prepare_for_reprocess(
+        self,
+        document_id: str,
+        owner_id: str,
+    ):
+        """Reset a user's document status and progress so it can be reprocessed."""
+        if self.session is not None:
+            try:
+                statement = select(DocumentModel).where(
+                    DocumentModel.id == document_id,
+                    DocumentModel.owner_id == owner_id,
+                )
+                document = self.session.scalar(statement)
+                if document is None:
+                    return None
+
+                document.status = "processing"
+                document.processing_stage = "queued"
+                document.processing_progress = 0
+                document.processing_message = "Queued for reprocessing..."
+                self.session.commit()
+                self.session.refresh(document)
+                return document
+            except Exception:
+                self.session.rollback()
+                raise
+
+        with SessionLocal.begin() as session:
+            statement = select(DocumentModel).where(
+                DocumentModel.id == document_id,
+                DocumentModel.owner_id == owner_id,
+            )
+            document = session.scalar(statement)
+            if document is None:
+                return None
+
+            document.status = "processing"
+            document.processing_stage = "queued"
+            document.processing_progress = 0
+            document.processing_message = "Queued for reprocessing..."
+            session.flush()
+            session.refresh(document)
+            return document
 
     def update_document_intelligence(
         self,

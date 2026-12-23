@@ -1,11 +1,13 @@
 
 # This file handles OCR using the Tesseract engine.
 
-import pytesseract
 from pathlib import Path
+
+import pytesseract
 from pdf2image import convert_from_path
 
 from document_agent.documents.ocr_config_selector import OCRConfigSelector
+from document_agent.documents.ocr_layout import reconstruct_layout_from_boxes
 
 
 class TesseractEngine:
@@ -46,15 +48,33 @@ class TesseractEngine:
         return sum(confidences) / len(confidences)
 
     def extract_ocr_text(self, ocr_data: dict) -> str:
-        """Extract recognized words from OCR data."""
+        """Reconstruct lines, columns, and label-value pairs from OCR word boxes."""
+        items = []
+        texts = ocr_data.get("text", [])
+        lefts = ocr_data.get("left", [])
+        tops = ocr_data.get("top", [])
+        widths = ocr_data.get("width", [])
+        heights = ocr_data.get("height", [])
+        confs = ocr_data.get("conf", [])
 
-        words = [
-            word.strip()
-            for word in ocr_data["text"]
-            if word.strip()
-        ]
+        for word, left, top, width, height, conf in zip(
+            texts, lefts, tops, widths, heights, confs
+        ):
+            text = (word or "").strip()
+            if not text or float(conf) < 0:
+                continue
+            items.append({
+                "text": text,
+                "x0": float(left),
+                "y0": float(top),
+                "x1": float(left) + float(width),
+                "y1": float(top) + float(height),
+            })
 
-        return " ".join(words)
+        if not items:
+            return ""
+
+        return reconstruct_layout_from_boxes(items)
 
     def perform_ocr(self, image, psm: int) -> dict:
         """Perform OCR on an image."""

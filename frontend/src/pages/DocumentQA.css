@@ -271,6 +271,44 @@
     color: #718096;
 }
 
+.qa-source-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.qa-open-source-button {
+    border: 1px solid #dce2ec;
+    background: white;
+    color: #3157d5;
+    padding: 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.qa-open-source-button:hover {
+    background: #f0f3ff;
+}
+
+.qa-page-link {
+    margin-left: 8px;
+    border: none;
+    background: transparent;
+    color: #3157d5;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0;
+}
+
+.qa-page-link:hover {
+    text-decoration: underline;
+}
+
 .qa-source-item>p {
     color: #718096;
     font-size: 12px;

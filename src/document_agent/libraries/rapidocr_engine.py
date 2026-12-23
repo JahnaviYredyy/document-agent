@@ -5,6 +5,8 @@ import numpy as np
 from PIL import Image
 from rapidocr import RapidOCR
 
+from document_agent.documents.ocr_layout import reconstruct_layout_from_boxes
+
 
 class RapidOCREngine:
     """OCR engine implementation using RapidOCR with ONNX Runtime."""
@@ -39,14 +41,30 @@ class RapidOCREngine:
 
         texts = result.txts or ()
         scores = result.scores or ()
+        boxes = getattr(result, "boxes", None)
 
+        items = []
         extracted_text = []
         confidences = []
 
-        for text, score in zip(texts, scores):
-            if text and text.strip():
-                extracted_text.append(text.strip())
-                confidences.append(float(score) * 100)
+        for idx, (text, score) in enumerate(zip(texts, scores)):
+            if not text or not text.strip():
+                continue
+            cleaned = text.strip()
+            extracted_text.append(cleaned)
+            confidences.append(float(score) * 100)
+
+            if boxes is not None and idx < len(boxes):
+                box = boxes[idx]
+                xs = [float(pt[0]) for pt in box]
+                ys = [float(pt[1]) for pt in box]
+                items.append({
+                    "text": cleaned,
+                    "x0": min(xs),
+                    "y0": min(ys),
+                    "x1": max(xs),
+                    "y1": max(ys),
+                })
 
         average_confidence = (
             sum(confidences) / len(confidences)
@@ -54,8 +72,17 @@ class RapidOCREngine:
             else None
         )
 
+        layout_text = (
+            reconstruct_layout_from_boxes(
+                items,
+                preserve_box_boundaries=True,
+            )
+            if items
+            else "\n".join(extracted_text)
+        )
+
         return {
-            "text": " ".join(extracted_text),
+            "text": layout_text,
             "confidence": average_confidence,
             "engine": "rapidocr",
             "psm": None,

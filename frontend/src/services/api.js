@@ -151,9 +151,30 @@ export async function getDocuments() {
     return handleApiResponse(response);
 }
 
-// Upload multiple documents with OCR settings.
-// Upload multiple documents with OCR settings.
-export async function uploadDocuments(files, ocrSettings = {}) {
+// Quickly inspect selected files to see if any PDF contains images or scanned pages.
+export async function inspectFilesForOcr(files) {
+    const formData = new FormData();
+    files.forEach((file) => {
+        formData.append("files", file);
+    });
+
+    const response = await authenticatedFetch("/documents/inspect-ocr", {
+        method: "POST",
+        body: formData,
+    });
+
+    return handleApiResponse(response);
+}
+
+// Upload multiple documents with OCR settings and real-time byte progress.
+export async function uploadDocuments(files, ocrSettings = {}, onProgress) {
+    const token = getAccessToken();
+    if (!token) {
+        throw new Error(
+            "Your session has expired or you are not logged in. Please log in again."
+        );
+    }
+
     const formData = new FormData();
 
     // Add all selected documents.
@@ -177,10 +198,79 @@ export async function uploadDocuments(files, ocrSettings = {}) {
         String(ocrSettings.showConfidence ?? true)
     );
 
-    const response = await authenticatedFetch("/documents/", {
-        method: "POST",
-        body: formData,
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `${API_BASE_URL}/documents/`);
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+
+        xhr.upload.onprogress = (event) => {
+            if (event.lengthComputable && typeof onProgress === "function") {
+                const percent = Math.round((event.loaded / event.total) * 100);
+                onProgress(percent);
+            }
+        };
+
+        xhr.onload = () => {
+            let data = {};
+            try {
+                data = JSON.parse(xhr.responseText || "{}");
+            } catch {
+                data = {};
+            }
+
+            if (xhr.status === 401) {
+                logoutUser();
+                reject(
+                    new Error(
+                        "Your session has expired or your authentication token is invalid. Please log in again."
+                    )
+                );
+                return;
+            }
+
+            if (xhr.status < 200 || xhr.status >= 300) {
+                const detail = data.detail;
+                let message = "Something went wrong.";
+                if (typeof detail === "string") {
+                    message = detail;
+                } else if (Array.isArray(detail)) {
+                    message = detail
+                        .map((item) => item.msg || JSON.stringify(item))
+                        .join(", ");
+                } else if (detail && typeof detail === "object") {
+                    message = JSON.stringify(detail);
+                }
+                reject(new Error(message));
+                return;
+            }
+
+            resolve(data);
+        };
+
+        xhr.onerror = () => {
+            reject(new Error("Network error while uploading documents."));
+        };
+
+        xhr.send(formData);
     });
+}
+
+// Reprocess an existing document in place.
+export async function reprocessDocument(documentId, ocrSettings = {}) {
+    const response = await authenticatedFetch(
+        `/documents/${documentId}/reprocess`,
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                ocr_engine: ocrSettings.engine || null,
+                ocr_language: ocrSettings.language || "eng",
+                show_confidence: ocrSettings.showConfidence ?? null,
+            }),
+        }
+    );
 
     return handleApiResponse(response);
 }

@@ -3,7 +3,9 @@ import { useEffect, useState, useRef } from "react";
 
 import {
     getDocuments,
+    inspectFilesForOcr,
     uploadDocuments,
+    reprocessDocument,
     getDocument,
     getDocumentFile,
     deleteDocument,
@@ -21,6 +23,11 @@ function DocumentLibrary() {
     const [documents, setDocuments] = useState([]);
     const [loading, setLoading] = useState(true);
     const [uploading, setUploading] = useState(false);
+    const [inspecting, setInspecting] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(null);
+    const [pendingFiles, setPendingFiles] = useState([]);
+    const [ocrPromptFiles, setOcrPromptFiles] = useState([]);
+    const [showOcrModal, setShowOcrModal] = useState(false);
     const [error, setError] = useState("");
     const [notification, setNotification] = useState("");
     const [selectedDocument, setSelectedDocument] = useState(null);
@@ -112,6 +119,18 @@ function DocumentLibrary() {
                     document_type:
                         updatedDocument.document_type ??
                         previous.document_type,
+
+                    processing_stage:
+                        updatedDocument.processing_stage ??
+                        previous.processing_stage,
+
+                    processing_progress:
+                        updatedDocument.processing_progress ??
+                        previous.processing_progress,
+
+                    processing_message:
+                        updatedDocument.processing_message ??
+                        previous.processing_message,
                 };
             });
 
@@ -138,7 +157,7 @@ function DocumentLibrary() {
 
         const interval = setInterval(() => {
             loadDocuments();
-        }, 3000);
+        }, 2000);
 
         return () => clearInterval(interval);
     }, [documents]);
@@ -152,40 +171,23 @@ function DocumentLibrary() {
         };
     }, []);
 
-    // Upload multiple documents with OCR settings.
-    async function handleUpload(event) {
-        const selectedFiles = Array.from(event.target.files || []);
+    // Perform the actual multipart upload with byte progress.
+    async function startUpload(filesToUpload, selectedOcrSettings) {
+        if (!filesToUpload || filesToUpload.length === 0) return;
 
-        if (selectedFiles.length === 0) return;
-
-        event.target.value = "";
-
-        const allowedExtensions = [".pdf", ".txt", ".md", ".csv"];
-
-        const invalidFiles = selectedFiles.filter((file) => {
-            const extension =
-                "." + file.name.split(".").pop().toLowerCase();
-
-            return !allowedExtensions.includes(extension);
-        });
-
-        if (invalidFiles.length > 0) {
-            setError(
-                `Unsupported file(s): ${invalidFiles
-                    .map((file) => file.name)
-                    .join(", ")}. Only PDF, TXT, MD and CSV files are supported.`
-            );
-            return;
-        }
-
+        setShowOcrModal(false);
+        setPendingFiles([]);
+        setOcrPromptFiles([]);
         setUploading(true);
+        setUploadProgress(0);
         setError("");
         setNotification("");
 
         try {
             const results = await uploadDocuments(
-                selectedFiles,
-                ocrSettings
+                filesToUpload,
+                selectedOcrSettings,
+                (percent) => setUploadProgress(percent)
             );
 
             const successfulDocuments = results
@@ -220,6 +222,115 @@ function DocumentLibrary() {
             setError(err.message || "Unable to upload documents.");
         } finally {
             setUploading(false);
+            setUploadProgress(null);
+        }
+    }
+
+    function cancelOcrPrompt() {
+        setShowOcrModal(false);
+        setPendingFiles([]);
+        setOcrPromptFiles([]);
+    }
+
+    function formatOcrReason(fileInfo) {
+        const parts = [];
+        if (fileInfo.image_pages?.length > 0) {
+            parts.push(`images on p.${fileInfo.image_pages.join(", ")}`);
+        }
+        if (fileInfo.scanned_pages?.length > 0) {
+            parts.push(`scanned p.${fileInfo.scanned_pages.join(", ")}`);
+        }
+        return parts.join(" • ");
+    }
+
+    // Inspect selected files first; show OCR options only when a PDF needs OCR.
+    async function handleUpload(event) {
+        const selectedFiles = Array.from(event.target.files || []);
+
+        if (selectedFiles.length === 0) return;
+
+        event.target.value = "";
+
+        const allowedExtensions = [".pdf", ".txt", ".md", ".csv"];
+
+        const invalidFiles = selectedFiles.filter((file) => {
+            const extension =
+                "." + file.name.split(".").pop().toLowerCase();
+
+            return !allowedExtensions.includes(extension);
+        });
+
+        if (invalidFiles.length > 0) {
+            setError(
+                `Unsupported file(s): ${invalidFiles
+                    .map((file) => file.name)
+                    .join(", ")}. Only PDF, TXT, MD and CSV files are supported.`
+            );
+            return;
+        }
+
+        const pdfFiles = selectedFiles.filter((file) =>
+            isPdf(file.name.split(".").pop())
+        );
+
+        if (pdfFiles.length === 0) {
+            await startUpload(selectedFiles, ocrSettings);
+            return;
+        }
+
+        setInspecting(true);
+        setError("");
+        setNotification("");
+
+        try {
+            const inspection = await inspectFilesForOcr(pdfFiles);
+            const detected = (inspection.files || []).filter(
+                (file) => file.needs_ocr
+            );
+
+            if (inspection.needs_ocr && detected.length > 0) {
+                setPendingFiles(selectedFiles);
+                setOcrPromptFiles(detected);
+                setShowOcrModal(true);
+                return;
+            }
+
+            await startUpload(selectedFiles, ocrSettings);
+        } catch (err) {
+            setError(err.message || "Unable to inspect PDF files for OCR.");
+        } finally {
+            setInspecting(false);
+        }
+    }
+
+    // Reprocess an existing document in place.
+    async function handleReprocess(documentId) {
+        setError("");
+        setNotification("");
+
+        try {
+            const updatedDoc = await reprocessDocument(
+                documentId,
+                ocrSettings
+            );
+
+            setDocuments((previous) =>
+                previous.map((doc) =>
+                    doc.id === documentId ? { ...doc, ...updatedDoc } : doc
+                )
+            );
+
+            if (selectedDocument?.id === documentId) {
+                setSelectedDocument((previous) =>
+                    previous ? { ...previous, ...updatedDoc } : previous
+                );
+            }
+
+            setNotification(
+                `${updatedDoc.original_name} queued for reprocessing.`
+            );
+        } catch (err) {
+            setError(err.message || "Unable to reprocess document.");
         }
     }
 
@@ -377,15 +488,11 @@ function DocumentLibrary() {
 
                 <DocumentUpload
                     uploading={uploading}
+                    inspecting={inspecting}
+                    uploadProgress={uploadProgress}
                     onUpload={handleUpload}
                 />
             </div>
-
-            {/* OCR settings. */}
-            <OCRSettings
-                settings={ocrSettings}
-                onSettingsChange={setOcrSettings}
-            />
 
             {/* Error notification. */}
             {error && (
@@ -422,6 +529,7 @@ function DocumentLibrary() {
                 <DocumentTable
                     documents={filteredDocuments}
                     onPreview={handlePreview}
+                    onReprocess={handleReprocess}
                     onDelete={handleDelete}
                     getStatusClass={getStatusClass}
                     formatDocumentType={formatDocumentType}
@@ -438,6 +546,66 @@ function DocumentLibrary() {
                 getStatusClass={getStatusClass}
                 formatDocumentType={formatDocumentType}
             />
+
+            {/* Show OCR options only when an uploaded PDF contains images or scanned pages. */}
+            {showOcrModal && (
+                <div className="preview-overlay">
+                    <div className="ocr-modal">
+                        <div className="preview-header">
+                            <div>
+                                <h2>Images Detected — Choose OCR Settings</h2>
+                                <p className="ocr-modal-subtitle">
+                                    OCR options are shown because{" "}
+                                    {ocrPromptFiles.length} selected PDF
+                                    {ocrPromptFiles.length === 1 ? "" : "s"}{" "}
+                                    contain images or scanned pages.
+                                </p>
+                            </div>
+                            <button
+                                className="preview-close"
+                                onClick={cancelOcrPrompt}
+                            >
+                                ×
+                            </button>
+                        </div>
+
+                        <div className="ocr-modal-body">
+                            <ul className="ocr-detected-list">
+                                {ocrPromptFiles.map((fileInfo) => (
+                                    <li key={fileInfo.filename}>
+                                        <strong>{fileInfo.filename}</strong>
+                                        <span>{formatOcrReason(fileInfo)}</span>
+                                    </li>
+                                ))}
+                            </ul>
+
+                            <OCRSettings
+                                settings={ocrSettings}
+                                onSettingsChange={setOcrSettings}
+                            />
+                        </div>
+
+                        <div className="ocr-modal-footer">
+                            <button
+                                type="button"
+                                className="ocr-cancel-button"
+                                onClick={cancelOcrPrompt}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="upload-button"
+                                onClick={() =>
+                                    startUpload(pendingFiles, ocrSettings)
+                                }
+                            >
+                                Upload & Process →
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
 
         </div>
     );

@@ -6,6 +6,7 @@ from alembic import context
 from document_agent.database.database import create_database_engine
 from document_agent.database.db_models import Base,UserModel,DocumentModel
 from document_agent.database.document_chunk import DocumentChunk
+from document_agent.database.document_field import DocumentField
 
 config = context.config
 

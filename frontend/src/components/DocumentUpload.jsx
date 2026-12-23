@@ -1,15 +1,31 @@
+function DocumentUpload({
+    uploading,
+    inspecting = false,
+    uploadProgress = null,
+    onUpload,
+}) {
+    const busy = uploading || inspecting;
 
-function DocumentUpload({ uploading, onUpload }) {
+    let label = "+ Upload Documents";
+    if (inspecting) {
+        label = "Checking files...";
+    } else if (uploading) {
+        label =
+            uploadProgress !== null
+                ? `Uploading... ${uploadProgress}%`
+                : "Uploading...";
+    }
+
     return (
-        <label className="upload-button">
-            {uploading ? "Uploading..." : "+ Upload Documents"}
+        <label className={`upload-button ${busy ? "disabled" : ""}`}>
+            {label}
 
             <input
                 type="file"
                 multiple
                 accept=".pdf,.txt,.md,.csv"
                 onChange={onUpload}
-                disabled={uploading}
+                disabled={busy}
                 hidden
             />
         </label>

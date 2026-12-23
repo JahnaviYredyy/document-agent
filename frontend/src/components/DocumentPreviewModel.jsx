@@ -6,6 +6,7 @@ function DocumentPreviewModel({
     document,
     pdfPreviewUrl,
     pdfLoading,
+    pageNumber = null,
     onClose,
     isPdf,
     getStatusClass,
@@ -18,6 +19,12 @@ function DocumentPreviewModel({
 
     const hasConfidence =
         typeof document.ocr_confidence === "number";
+
+    const iframeSrc = pdfPreviewUrl
+        ? pageNumber && Number(pageNumber) > 0
+            ? `${pdfPreviewUrl}#page=${Number(pageNumber)}`
+            : pdfPreviewUrl
+        : "";
 
     return (
         <div className="preview-overlay">
@@ -60,8 +67,9 @@ function DocumentPreviewModel({
                                 <p>Loading original PDF...</p>
                             ) : pdfPreviewUrl ? (
                                 <iframe
+                                    key={iframeSrc}
                                     className="pdf-preview-frame"
-                                    src={pdfPreviewUrl}
+                                    src={iframeSrc}
                                     title="Original PDF Preview"
                                 />
                             ) : (

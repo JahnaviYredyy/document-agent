@@ -27,8 +27,10 @@ from document_agent.documents.repository import DocumentRepository
 from document_agent.documents.importer import DocumentImporter
 from document_agent.documents.storage import DocumentStorage
 from document_agent.documents.csv_reader import CSVReader
+from document_agent.documents.pdf_ocr_inspector import inspect_file_for_ocr
 from document_agent.documents.pdf_reader import PDFReader
 from document_agent.services.semantic_search import SemanticSearch
+from document_agent.services.llm_service import RateLimitExceededError
 from document_agent.services.rag_service import RAGService
 from document_agent.services.document_background import process_document_in_background
 
@@ -78,6 +80,12 @@ class UploadFileResult(BaseModel):
     success:bool
     document:DocumentResponse | None = None
     error:str | None = None
+
+
+class ReprocessRequest(BaseModel):
+    ocr_engine: str | None = None
+    ocr_language: str = "eng"
+    show_confidence: bool | None = None
 
 @router.get(
     "/",
@@ -312,6 +320,9 @@ def upload_document(
                         page_count=None,
                         preview=None,
                         has_ocr=False,
+                        processing_stage="queued",
+                        processing_progress=0,
+                        processing_message="Queued for processing...",
                     ),
                 )
             )
@@ -373,6 +384,50 @@ def upload_document(
             file.file.close()
 
     return results
+
+
+@router.post(
+    "/inspect-ocr",
+    tags=["Documents"],
+)
+def inspect_documents_for_ocr(
+    files: list[UploadFile] = File(...),
+    current_user=Depends(get_current_user),
+):
+    """Quickly check selected files for embedded images or scanned pages (no OCR run)."""
+    del current_user  # Auth dependency enforces logged-in user.
+
+    if not files:
+        raise HTTPException(
+            status_code=400,
+            detail="No files provided.",
+        )
+
+    results = []
+    for file in files:
+        filename = Path((file.filename or "unknown").replace("\\", "/")).name
+        try:
+            content = file.file.read()
+            info = inspect_file_for_ocr(file_bytes=content, filename=filename)
+            results.append(info)
+        except Exception as error:
+            logger.exception("OCR inspection failed for %s", filename)
+            results.append({
+                "filename": filename,
+                "page_count": None,
+                "needs_ocr": False,
+                "image_pages": [],
+                "scanned_pages": [],
+                "encrypted": False,
+                "error": str(error),
+            })
+        finally:
+            file.file.close()
+
+    return {
+        "needs_ocr": any(item.get("needs_ocr") for item in results),
+        "files": results,
+    }
 
 
 @router.post(
@@ -450,6 +505,13 @@ def ask_question(
 
         return result
 
+    except RateLimitExceededError as error:
+
+        raise HTTPException(
+            status_code=429,
+            detail=str(error),
+        ) from error
+
     except ValueError as error:
 
         raise HTTPException(
@@ -470,6 +532,93 @@ def ask_question(
 
 
 
+
+
+@router.post(
+    "/{document_id}/reprocess",
+    response_model=DocumentResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    tags=["Documents"],
+)
+def reprocess_document(
+    document_id: str,
+    background_tasks: BackgroundTasks,
+    request: ReprocessRequest | None = None,
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_user),
+):
+    """Re-run extraction, chunking, embeddings, and field indexing in place."""
+    repository = DocumentRepository(session=db)
+    document = repository.get_by_id(
+        document_id,
+        owner_id=current_user.id,
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Document with ID '{document_id}' not found",
+        )
+
+    if document.status == "processing":
+        raise HTTPException(
+            status_code=409,
+            detail="Document is already being processed.",
+        )
+
+    if not Path(document.stored_path).is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Original document file is missing from storage.",
+        )
+
+    supported_engines = {"tesseract", "rapidocr"}
+    requested_engine = (
+        request.ocr_engine if request and request.ocr_engine else None
+    )
+    ocr_engine = (
+        requested_engine or document.ocr_engine or "tesseract"
+    ).lower().strip()
+    if ocr_engine not in supported_engines:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported OCR engine. Choose tesseract or rapidocr.",
+        )
+
+    ocr_language = (
+        request.ocr_language if request and request.ocr_language else "eng"
+    ).strip() or "eng"
+    show_confidence = (
+        request.show_confidence
+        if request and request.show_confidence is not None
+        else document.show_ocr_confidence
+    )
+
+    updated = repository.prepare_for_reprocess(
+        document_id=document_id,
+        owner_id=current_user.id,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Document with ID '{document_id}' not found",
+        )
+
+    background_tasks.add_task(
+        process_document_in_background,
+        document_id,
+        current_user.id,
+        ocr_engine,
+        ocr_language,
+        show_confidence,
+    )
+
+    logger.info(
+        "Document %s queued for reprocessing. OCR engine: %s",
+        document_id,
+        ocr_engine,
+    )
+    return updated
 
 
 @router.delete(

@@ -1,7 +1,7 @@
-
 function DocumentTable({
     documents,
     onPreview,
+    onReprocess,
     onDelete,
     getStatusClass,
     formatDocumentType,
@@ -31,58 +31,112 @@ function DocumentTable({
                 </thead>
 
                 <tbody>
-                    {documents.map((doc) => (
-                        <tr key={doc.id}>
-                            <td>{doc.original_name}</td>
+                    {documents.map((doc) => {
+                        const status = doc.status?.toLowerCase();
+                        const isProcessing = status === "processing";
+                        const isFailed = status === "failed";
+                        const progress =
+                            typeof doc.processing_progress === "number"
+                                ? Math.max(0, Math.min(100, doc.processing_progress))
+                                : null;
 
-                            <td>
-                                {doc.file_type
-                                    ?.replace(/^\./, "")
-                                    .toUpperCase()}
-                            </td>
+                        return (
+                            <tr key={doc.id}>
+                                <td>{doc.original_name}</td>
 
-                            <td>
-                                {formatDocumentType(doc.document_type)}
-                            </td>
+                                <td>
+                                    {doc.file_type
+                                        ?.replace(/^\./, "")
+                                        .toUpperCase()}
+                                </td>
 
-                            <td>
-                                {(doc.size_bytes / 1024).toFixed(1)} KB
-                            </td>
+                                <td>
+                                    {formatDocumentType(doc.document_type)}
+                                </td>
 
-                            <td>
-                                <span
-                                    className={`document-status ${getStatusClass(
-                                        doc.status
-                                    )}`}
-                                >
-                                    {formatDocumentType(doc.status)}
-                                </span>
-                            </td>
+                                <td>
+                                    {(doc.size_bytes / 1024).toFixed(1)} KB
+                                </td>
 
-                            <td>
-                                {new Date(
-                                    doc.imported_at
-                                ).toLocaleDateString()}
-                            </td>
+                                <td>
+                                    <div className="status-cell">
+                                        <span
+                                            className={`document-status ${getStatusClass(
+                                                doc.status
+                                            )}`}
+                                        >
+                                            {formatDocumentType(doc.status)}
+                                        </span>
 
-                            <td>
-                                <div className="document-actions">
-                                    <button
-                                        onClick={() => onPreview(doc.id)}
-                                    >
-                                        Preview
-                                    </button>
+                                        {isProcessing && (
+                                            <div className="processing-progress-wrap">
+                                                <div className="processing-progress-bar">
+                                                    <div
+                                                        className="processing-progress-fill"
+                                                        style={{
+                                                            width: `${progress ?? 5}%`,
+                                                        }}
+                                                    />
+                                                </div>
+                                                <small className="processing-stage-text">
+                                                    {doc.processing_message ||
+                                                        "Processing..."}
+                                                    {progress !== null
+                                                        ? ` (${progress}%)`
+                                                        : ""}
+                                                </small>
+                                            </div>
+                                        )}
 
-                                    <button
-                                        className="delete-action"
-                                        onClick={() => onDelete(doc.id)}
-                                    >
-                                        Delete
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
-                    ))}
+                                        {isFailed && doc.processing_message && (
+                                            <small
+                                                className="processing-error-text"
+                                                title={doc.processing_message}
+                                            >
+                                                {doc.processing_message}
+                                            </small>
+                                        )}
+                                    </div>
+                                </td>
+
+                                <td>
+                                    {new Date(
+                                        doc.imported_at
+                                    ).toLocaleDateString()}
+                                </td>
+
+                                <td>
+                                    <div className="document-actions">
+                                        <button
+                                            onClick={() => onPreview(doc.id)}
+                                        >
+                                            Preview
+                                        </button>
+
+                                        {onReprocess && (
+                                            <button
+                                                className="reprocess-action"
+                                                onClick={() =>
+                                                    onReprocess(doc.id)
+                                                }
+                                                disabled={isProcessing}
+                                            >
+                                                Reprocess
+                                            </button>
+                                        )}
+
+                                        <button
+                                            className="delete-action"
+                                            onClick={() => onDelete(doc.id)}
+                                            disabled={isProcessing}
+                                        >
+                                            Delete
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        );
+                    })}
                 </tbody>
             </table>
         </div>

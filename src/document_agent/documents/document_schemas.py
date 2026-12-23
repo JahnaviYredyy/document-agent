@@ -3,15 +3,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
-documentType = Literal[
-    "invoice",
-    "resume",
-    "bank_statement",
-    "agreement",
-    "textbook",
-    "unknown",
-]
+documentType = str
 
 
 class ExtractedField(BaseModel):
@@ -20,6 +12,10 @@ class ExtractedField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: Any
+
+    description: str = ""
+
+    data_type: str = "unknown"
 
     page: int | None = Field(
         default=None,

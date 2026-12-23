@@ -116,6 +116,7 @@ class DocumentImporter:
             return [{
                 "page_number": 1,
                 "text": text,
+                "file_type": file_type,
             }]
 
         elif file_type == ".csv":
@@ -142,6 +143,7 @@ class DocumentImporter:
             return [{
                 "page_number": 1,
                 "text": "\n".join(lines),
+                "csv_rows": rows,
             }]
 
         elif file_type == ".pdf":

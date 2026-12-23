@@ -145,7 +145,22 @@ class DocumentModel(Base):
     )
 
     show_ocr_confidence: Mapped[bool] = mapped_column(
-    Boolean,
-    nullable=False,
-    server_default="true",
+        Boolean,
+        nullable=False,
+        server_default="true",
+    )
+
+    processing_stage: Mapped[str | None] = mapped_column(
+        String(50),
+        nullable=True,
+    )
+
+    processing_progress: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    processing_message: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
     )

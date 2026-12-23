@@ -2,18 +2,11 @@
 # This file defines API request/response data structures.
 
 from datetime import datetime
+from typing import Any
+
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Any, Literal
 
-
-DocumentType = Literal[
-    "invoice",
-    "resume",
-    "bank_statement",
-    "agreement",
-    "textbook",
-    "unknown",
-]
+DocumentType = str
 
 
 class ExtractedField(BaseModel):
@@ -22,6 +15,8 @@ class ExtractedField(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     value: Any
+    description: str = ""
+    data_type: str = "unknown"
     page: int | None = Field(default=None, ge=1, strict=True)
     evidence: str | None = None
 
@@ -52,6 +47,9 @@ class DocumentResponse(BaseModel):
     ocr_engine: str | None = None
     ocr_confidence: float | None = None
     show_ocr_confidence: bool = True
+    processing_stage: str | None = None
+    processing_progress: int | None = None
+    processing_message: str | None = None
 
     document_type: DocumentType = "unknown"
 

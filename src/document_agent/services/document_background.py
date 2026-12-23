@@ -6,6 +6,9 @@ from document_agent.database.database import SessionLocal
 from document_agent.repositories.document_chunk_repository import (
     DocumentChunkRepository,
 )
+from document_agent.repositories.document_field_repository import (
+    DocumentFieldRepository,
+)
 from document_agent.documents.repository import DocumentRepository
 from document_agent.documents.importer import DocumentImporter
 from document_agent.documents.storage import DocumentStorage
@@ -142,7 +145,20 @@ def process_document_in_background(
         pdf_reader = None
         pdf_data = None
 
-        if file_path.suffix.lower() == ".pdf":
+        is_pdf = file_path.suffix.lower() == ".pdf"
+        repository.update_processing_progress(
+            document_id=document_id,
+            owner_id=owner_id,
+            stage="ocr" if is_pdf else "extracting",
+            progress=15,
+            message=(
+                f"Reading PDF ({ocr_engine})..."
+                if is_pdf
+                else "Extracting document text..."
+            ),
+        )
+
+        if is_pdf:
             pdf_reader = PDFReader(
                 language=ocr_language,
                 engine=ocr_engine,
@@ -216,13 +232,24 @@ def process_document_in_background(
         # Generate embeddings and save chunks.
         ingestion_service = DocumentIngestionService(db=db)
 
+        def report_progress(stage: str, progress: int, message: str) -> None:
+            repository.update_processing_progress(
+                document_id=document_id,
+                owner_id=owner_id,
+                stage=stage,
+                progress=progress,
+                message=message,
+            )
+
         ingestion_service.process_document(
             document_id=document_id,
             owner_id=owner_id,
             pages=pages,
+            progress_callback=report_progress,
         )
 
         # Generate preview.
+        report_progress("finalizing", 97, "Generating preview...")
         preview_text = generate_preview_text(
             file_type=document.file_type,
             file_path=file_path,
@@ -247,21 +274,24 @@ def process_document_in_background(
             selected_engine or "no OCR",
         )
 
-    except Exception:
+    except Exception as exc:
         logger.exception(
             "Background processing failed for document %s.",
             document_id,
         )
+        failure_message = str(exc).strip()[:300] or "Processing failed."
 
-        # Remove partially saved chunks.
+        # Remove partially saved chunks and extracted fields.
         try:
             chunk_repository = DocumentChunkRepository(db=db)
-
             chunk_repository.delete_by_document_id(document_id)
+
+            field_repository = DocumentFieldRepository(db=db)
+            field_repository.delete_by_document_id(document_id)
 
         except Exception:
             logger.exception(
-                "Could not clean up chunks for document %s.",
+                "Could not clean up chunks/fields for document %s.",
                 document_id,
             )
 
@@ -282,6 +312,7 @@ def process_document_in_background(
 
             if document is not None:
                 document.has_ocr = False
+                document.processing_message = failure_message
                 db.commit()
 
         except Exception:
