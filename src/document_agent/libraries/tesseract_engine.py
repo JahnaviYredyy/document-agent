@@ -8,6 +8,9 @@ from pdf2image import convert_from_path
 
 from document_agent.documents.ocr_config_selector import OCRConfigSelector
 from document_agent.documents.ocr_layout import reconstruct_layout_from_boxes
+from document_agent.documents.ocr_table_extractor import (
+    reconstruct_text_with_table_grid,
+)
 
 
 class TesseractEngine:
@@ -47,8 +50,8 @@ class TesseractEngine:
 
         return sum(confidences) / len(confidences)
 
-    def extract_ocr_text(self, ocr_data: dict) -> str:
-        """Reconstruct lines, columns, and label-value pairs from OCR word boxes."""
+    def extract_ocr_items(self, ocr_data: dict) -> list[dict]:
+        """Convert Tesseract OCR dictionary output into bounding-box word items."""
         items = []
         texts = ocr_data.get("text", [])
         lefts = ocr_data.get("left", [])
@@ -71,9 +74,19 @@ class TesseractEngine:
                 "y1": float(top) + float(height),
             })
 
+        return items
+
+    def extract_ocr_text(self, ocr_data: dict, image=None) -> str:
+        """Reconstruct tables, lines, and label-value pairs from OCR word boxes."""
+        items = self.extract_ocr_items(ocr_data)
         if not items:
             return ""
-
+        if image is not None:
+            return reconstruct_text_with_table_grid(
+                image,
+                items,
+                preserve_box_boundaries=False,
+            )
         return reconstruct_layout_from_boxes(items)
 
     def perform_ocr(self, image, psm: int) -> dict:
@@ -87,7 +100,7 @@ class TesseractEngine:
         )
 
         return {
-            "text": self.extract_ocr_text(ocr_data),
+            "text": self.extract_ocr_text(ocr_data, image=image),
             "confidence": self.calculate_confidence(ocr_data),
             "psm": psm,
         }

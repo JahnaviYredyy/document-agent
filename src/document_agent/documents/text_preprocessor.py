@@ -196,6 +196,14 @@ class TextChunker:
             body_lines.clear()
             if not block:
                 return
+            if self._is_markdown_table_block(block):
+                items.append({
+                    "text": block,
+                    "page_number": page_number,
+                    "is_heading": False,
+                    "heading": None,
+                })
+                return
             for part in self._split_oversized_paragraph(block, max_chars):
                 items.append({
                     "text": part,
@@ -237,6 +245,62 @@ class TextChunker:
             snippet = snippet[space_idx + 1 :]
         return snippet.strip()
 
+    def _split_markdown_table(
+        self,
+        table_text: str,
+        topic: str | None,
+        page_number: int,
+    ) -> list[dict]:
+        """Split a Markdown table by whole rows while repeating its header."""
+        lines = [line for line in table_text.split("\n") if line.strip()]
+        if len(lines) < 3:
+            return [{
+                "text": table_text.strip(),
+                "topic": topic,
+                "page_number": page_number,
+            }]
+
+        max_chars = self.max_tokens * 4
+        header_lines = lines[:2]
+        header_block = "\n".join(header_lines)
+        data_rows = lines[2:]
+
+        chunks: list[dict] = []
+        current = list(header_lines)
+        current_len = len(header_block)
+
+        for row in data_rows:
+            added = 1 + len(row)
+            if len(current) > 2 and current_len + added > max_chars:
+                chunks.append({
+                    "text": "\n".join(current),
+                    "topic": topic,
+                    "page_number": page_number,
+                })
+                current = list(header_lines) + [row]
+                current_len = len(header_block) + added
+            else:
+                current.append(row)
+                current_len += added
+
+        if len(current) > 2:
+            chunks.append({
+                "text": "\n".join(current),
+                "topic": topic,
+                "page_number": page_number,
+            })
+
+        return chunks
+
+    @staticmethod
+    def _is_markdown_table_block(text: str) -> bool:
+        lines = [line.strip() for line in text.split("\n") if line.strip()]
+        if len(lines) < 3:
+            return False
+        if not (lines[0].startswith("|") and lines[0].endswith("|")):
+            return False
+        return "---" in lines[1] and lines[1].startswith("|")
+
     def _split_section_into_chunks(
         self,
         paragraphs: list[str],
@@ -267,6 +331,15 @@ class TextChunker:
         for para in paragraphs:
             para = para.strip()
             if not para:
+                continue
+
+            # Keep Markdown tables intact by whole rows with repeated headers.
+            if self._is_markdown_table_block(para):
+                if current_parts:
+                    _flush()
+                chunks.extend(
+                    self._split_markdown_table(para, topic, page_number)
+                )
                 continue
 
             # If a single paragraph exceeds max_chars, slice it safely with overlap.

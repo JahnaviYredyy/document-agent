@@ -5,7 +5,9 @@ import numpy as np
 from PIL import Image
 from rapidocr import RapidOCR
 
-from document_agent.documents.ocr_layout import reconstruct_layout_from_boxes
+from document_agent.documents.ocr_table_extractor import (
+    reconstruct_text_with_table_grid,
+)
 
 
 class RapidOCREngine:
@@ -73,7 +75,8 @@ class RapidOCREngine:
         )
 
         layout_text = (
-            reconstruct_layout_from_boxes(
+            reconstruct_text_with_table_grid(
+                prepared_image,
                 items,
                 preserve_box_boundaries=True,
             )
